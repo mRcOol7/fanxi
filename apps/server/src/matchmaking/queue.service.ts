@@ -9,6 +9,7 @@ import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
 import { loadMatchQuestionSet } from "../game-engine";
 import { isPlayerOnline } from "../services/presence.service";
+import { hasActiveFriendRoom } from "./friend-room.service";
 import { createRoomForMatchedPair } from "./room.service";
 
 const ENTRY_TTL_SECONDS = 180;
@@ -159,6 +160,10 @@ export async function joinMatchmakingQueue(
   const existingEntry = await redis.get(entryKey(playerId));
   if (existingEntry) {
     throw new Error("You are already searching in matchmaking.");
+  }
+
+  if (await hasActiveFriendRoom(playerId)) {
+    throw new Error("Leave your private friend room before joining public matchmaking.");
   }
 
   const joinedAtMs = Date.now();

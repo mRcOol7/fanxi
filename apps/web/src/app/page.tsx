@@ -9,6 +9,7 @@ import type {
   UpdatePreferencesRequest,
 } from "@fanxi/shared";
 import { Footer } from "@/components/Footer";
+import { FriendRoomModal } from "@/components/FriendRoomModal";
 import { GlobalRankings } from "@/components/GlobalRankings";
 import { Header } from "@/components/Header";
 import { InfoModal } from "@/components/InfoModal";
@@ -24,6 +25,7 @@ import type {
 } from "@/config/game";
 import type { IplTeam, TeamId } from "@/config/teams";
 import { useSocketStatus } from "@/hooks/useSocketStatus";
+import { createFriendRoomApi } from "@/services/friend.service";
 import {
   initAnonymousSession,
   savePlayerPreferences,
@@ -63,6 +65,9 @@ export default function HomePage() {
   const [practiceSetupOpen, setPracticeSetupOpen] = useState(false);
   const [startingPractice, setStartingPractice] = useState(false);
   const [practiceError, setPracticeError] = useState<string | null>(null);
+  const [friendModalOpen, setFriendModalOpen] = useState(false);
+  const [creatingFriendRoom, setCreatingFriendRoom] = useState(false);
+  const [friendError, setFriendError] = useState<string | null>(null);
 
   const router = useRouter();
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -240,6 +245,10 @@ export default function HomePage() {
               });
               router.push(`/play?${params.toString()}`);
             }}
+            onOpenFriendModal={() => {
+              setFriendError(null);
+              setFriendModalOpen(true);
+            }}
             onOpenPracticeSetup={() => {
               if (!selectedTeamId) {
                 setTeamError("Please select your IPL team before starting practice.");
@@ -295,6 +304,47 @@ export default function HomePage() {
           } finally {
             setStartingPractice(false);
           }
+        }}
+      />
+
+      <FriendRoomModal
+        isOpen={friendModalOpen}
+        userTeamId={selectedTeamId}
+        category={selectedCategory}
+        difficultyMode={selectedDifficulty}
+        categoryReady={Boolean(
+          availability.find((a) => a.category === selectedCategory)?.[
+            selectedDifficulty === "Advanced" ? "advancedReady" : "standardReady"
+          ] ?? true,
+        )}
+        isCreating={creatingFriendRoom}
+        errorMessage={friendError}
+        onClose={() => setFriendModalOpen(false)}
+        onCreateRoom={async () => {
+          if (!csrfToken) {
+            setFriendError("Session is not ready yet.");
+            return;
+          }
+          setCreatingFriendRoom(true);
+          setFriendError(null);
+          try {
+            const room = await createFriendRoomApi(
+              { category: selectedCategory, difficultyMode: selectedDifficulty },
+              csrfToken,
+            );
+            setFriendModalOpen(false);
+            router.push(`/friend/${room.roomCode}`);
+          } catch (err) {
+            setFriendError(
+              err instanceof Error ? err.message : "Could not create friend room.",
+            );
+          } finally {
+            setCreatingFriendRoom(false);
+          }
+        }}
+        onJoinRoomCode={(code) => {
+          setFriendModalOpen(false);
+          router.push(`/friend/${code}`);
         }}
       />
     </div>

@@ -459,3 +459,30 @@ export interface MultiplayerMatchStatePayload {
   rematch: MultiplayerRematchState | null;
   cancellationReason: string | null;
 }
+
+export type FriendRoomStatus =
+  | "WAITING_FOR_FRIEND"
+  | "CONNECTED"
+  | "BOTH_PLAYERS_READY"
+  | "CANCELLED"
+  | "EXPIRED";
+
+export interface FriendRoomPlayerPublic {
+  teamCode: string;
+  connected: boolean;
+  ready: boolean;
+}
+
+export interface FriendRoomPublicState {
+  roomCode: string;
+  status: FriendRoomStatus;
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  rankedEligible: false;
+  expiresAtMs: number;
+  serverNowMs: number;
+  viewerRole: "host" | "guest" | "preview";
+  host: FriendRoomPlayerPublic;
+  guest: FriendRoomPlayerPublic | null;
+  cancellationReason: string | null;
+}

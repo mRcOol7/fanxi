@@ -20,6 +20,17 @@ import {
   runMatchmakingCycle,
 } from "../matchmaking/queue.service";
 import {
+  cancelFriendRoom,
+  connectToFriendLobby,
+  leaveFriendRoom,
+  markPlayerDisconnectedInFriendRoom,
+  markPlayerReconnectedInFriendRoom,
+  setFriendReady,
+  tickFriendRooms,
+  toPublicFriendRoomState,
+  type InternalFriendRoom,
+} from "../matchmaking/friend-room.service";
+import {
   cancelMatchRoom,
   cancelPendingRematchOnLeave,
   cancelRematch,
@@ -95,9 +106,31 @@ const rematchRespondSchema = z.object({
   accept: z.boolean(),
 });
 
+const friendRoomCodeSchema = z.object({
+  roomCode: z.string().trim().min(4).max(12),
+});
+
+const friendReadySchema = z.object({
+  roomCode: z.string().trim().min(4).max(12),
+  ready: z.boolean(),
+});
+
 let ioInstance: TypedSocketServer | null = null;
 let matchmakingInterval: NodeJS.Timeout | null = null;
 let roomTickInterval: NodeJS.Timeout | null = null;
+
+export function emitFriendRoomState(room: InternalFriendRoom): void {
+  if (!ioInstance) return;
+  const now = Date.now();
+  ioInstance
+    .to(`player:${room.host.playerId}`)
+    .emit(SOCKET_EVENTS.FRIEND_ROOM_STATE, toPublicFriendRoomState(room, room.host.playerId, now));
+  if (room.guest) {
+    ioInstance
+      .to(`player:${room.guest.playerId}`)
+      .emit(SOCKET_EVENTS.FRIEND_ROOM_STATE, toPublicFriendRoomState(room, room.guest.playerId, now));
+  }
+}
 
 function emitMatchStateToParticipants(room: MultiplayerRoomRecord): void {
   if (!ioInstance) return;
@@ -132,6 +165,11 @@ async function dispatchRoomTickCycle(): Promise<void> {
         matchId: room.matchId,
         rematch: formatRematchForViewer(record, "B"),
       });
+    }
+
+    const changedFriendRooms = await tickFriendRooms();
+    for (const fRoom of changedFriendRooms) {
+      emitFriendRoomState(fRoom);
     }
   } catch (err) {
     logger.warn(
@@ -237,6 +275,10 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
           const reconnectedRoom = await markPlayerReconnectedInMatch(playerId);
           if (reconnectedRoom) {
             emitMatchStateToParticipants(reconnectedRoom);
+          }
+          const reconnectedFriend = await markPlayerReconnectedInFriendRoom(playerId);
+          if (reconnectedFriend) {
+            emitFriendRoomState(reconnectedFriend);
           }
           const snapshot = await registerPlayerSocket(
             playerId,
@@ -694,6 +736,93 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
     });
 
+    socket.on(SOCKET_EVENTS.FRIEND_JOIN_LOBBY, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.FRIEND_ROOM_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+      const parsed = friendRoomCodeSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.FRIEND_ROOM_ERROR, {
+          code: "INVALID_CODE",
+          message: "Invalid room code.",
+        });
+        return;
+      }
+      try {
+        const room = await connectToFriendLobby(
+          parsed.data.roomCode,
+          socket.data.playerId,
+        );
+        await socket.join(`friend:${room.roomCode}`);
+        emitFriendRoomState(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.FRIEND_ROOM_ERROR, {
+          code: "JOIN_LOBBY_FAILED",
+          message: err instanceof Error ? err.message : "Could not join friend lobby.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.FRIEND_SET_READY, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = friendReadySchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+      try {
+        const room = await setFriendReady(
+          parsed.data.roomCode,
+          socket.data.playerId,
+          parsed.data.ready,
+        );
+        emitFriendRoomState(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.FRIEND_ROOM_ERROR, {
+          code: "READY_FAILED",
+          message: err instanceof Error ? err.message : "Could not update ready status.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.FRIEND_LEAVE_ROOM, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = friendRoomCodeSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+      try {
+        const room = await leaveFriendRoom(
+          parsed.data.roomCode,
+          socket.data.playerId,
+        );
+        if (room) emitFriendRoomState(room);
+      } catch {
+        // ignore
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.FRIEND_CANCEL_ROOM, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = friendRoomCodeSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+      try {
+        const room = await cancelFriendRoom(
+          parsed.data.roomCode,
+          socket.data.playerId,
+        );
+        emitFriendRoomState(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.FRIEND_ROOM_ERROR, {
+          code: "CANCEL_FAILED",
+          message: err instanceof Error ? err.message : "Could not cancel room.",
+        });
+      }
+    });
+
     socket.on("disconnect", async (reason) => {
       logger.info(`Socket disconnected: ${socket.id} (${reason})`);
       await readyPromise;
@@ -710,6 +839,12 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
             );
             if (disconnectedRoom) {
               emitMatchStateToParticipants(disconnectedRoom);
+            }
+            const disconnectedFriend = await markPlayerDisconnectedInFriendRoom(
+              socket.data.playerId,
+            );
+            if (disconnectedFriend) {
+              emitFriendRoomState(disconnectedFriend);
             }
             const cancelledRematch = await cancelPendingRematchOnLeave(
               socket.data.playerId,

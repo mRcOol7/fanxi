@@ -2,6 +2,7 @@ import cors from "cors";
 import express from "express";
 import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
+import { friendRouter } from "./routes/friend.routes";
 import { healthRouter } from "./routes/health.routes";
 import { playerRouter } from "./routes/player.routes";
 import { practiceRouter } from "./routes/practice.routes";
@@ -24,6 +25,7 @@ export function createApp() {
   app.use("/api/teams", teamRouter);
   app.use("/api/player", playerRouter);
   app.use("/api/practice", practiceRouter);
+  app.use("/api/friend", friendRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

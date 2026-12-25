@@ -1,6 +1,7 @@
 import type {
   BatBowlChoice,
   CoinSide,
+  FriendRoomPublicState,
   JoinQueuePayload,
   MatchFoundPayload,
   MultiplayerMatchStatePayload,
@@ -40,6 +41,12 @@ export const SOCKET_EVENTS = {
   REMATCH_RESPOND: "rematch_respond",
   REMATCH_CANCEL: "rematch_cancel",
   REMATCH_STATE: "rematch_state",
+  FRIEND_JOIN_LOBBY: "friend:join_lobby",
+  FRIEND_SET_READY: "friend:set_ready",
+  FRIEND_LEAVE_ROOM: "friend:leave_room",
+  FRIEND_CANCEL_ROOM: "friend:cancel_room",
+  FRIEND_ROOM_STATE: "friend:room_state",
+  FRIEND_ROOM_ERROR: "friend:room_error",
 } as const;
 
 export interface ConnectionAckPayload {
@@ -90,6 +97,11 @@ export interface ServerToClientEvents {
     matchId: string;
     rematch: MultiplayerRematchState;
   }) => void;
+  [SOCKET_EVENTS.FRIEND_ROOM_STATE]: (payload: FriendRoomPublicState) => void;
+  [SOCKET_EVENTS.FRIEND_ROOM_ERROR]: (payload: {
+    code: string;
+    message: string;
+  }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -122,6 +134,13 @@ export interface ClientToServerEvents {
     accept: boolean;
   }) => void;
   [SOCKET_EVENTS.REMATCH_CANCEL]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.FRIEND_JOIN_LOBBY]: (payload: { roomCode: string }) => void;
+  [SOCKET_EVENTS.FRIEND_SET_READY]: (payload: {
+    roomCode: string;
+    ready: boolean;
+  }) => void;
+  [SOCKET_EVENTS.FRIEND_LEAVE_ROOM]: (payload: { roomCode: string }) => void;
+  [SOCKET_EVENTS.FRIEND_CANCEL_ROOM]: (payload: { roomCode: string }) => void;
 }
 
 export interface InterServerEvents {

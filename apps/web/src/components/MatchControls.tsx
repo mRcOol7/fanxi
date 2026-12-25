@@ -21,6 +21,7 @@ interface MatchControlsProps {
   availability?: PracticeCategoryAvailability[];
   canPlay: boolean;
   onPlayStranger: () => void;
+  onOpenFriendModal: () => void;
   onOpenPracticeSetup: () => void;
   onOpenModal: (topic: InfoModalTopic) => void;
 }
@@ -33,6 +34,7 @@ export function MatchControls({
   availability = [],
   canPlay,
   onPlayStranger,
+  onOpenFriendModal,
   onOpenPracticeSetup,
   onOpenModal,
 }: MatchControlsProps) {
@@ -231,9 +233,8 @@ export function MatchControls({
 
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            className="min-h-[42px] border border-[#185440]/45 bg-transparent px-4 py-2 text-center text-sm font-medium text-[#185440]/65 cursor-not-allowed"
+            onClick={onOpenFriendModal}
+            className="min-h-[42px] border border-[#185440] bg-transparent px-4 py-2 text-center text-sm font-medium text-[#185440] transition-colors hover:bg-[#185440] hover:text-[#FCFAF4]"
           >
             Play a Friend
           </button>
