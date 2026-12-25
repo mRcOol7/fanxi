@@ -37,6 +37,7 @@ export function MatchControls({
   onOpenModal,
 }: MatchControlsProps) {
   const [showMoreCategories, setShowMoreCategories] = useState(false);
+  const [unavailableHint, setUnavailableHint] = useState<string | null>(null);
 
   const isCategoryReady = (category: string): boolean => {
     if (availability.length === 0) return true;
@@ -70,13 +71,20 @@ export function MatchControls({
               <button
                 key={category}
                 type="button"
-                disabled={!ready}
+                aria-disabled={!ready}
                 title={
                   ready
                     ? category
-                    : `Insufficient approved ${selectedDifficulty} questions for ${category}`
+                    : "More questions are being added to this category."
                 }
                 onClick={() => {
+                  if (!ready) {
+                    setUnavailableHint(
+                      `${category}: More questions are being added to this category.`,
+                    );
+                    return;
+                  }
+                  setUnavailableHint(null);
                   onSelectCategory(category);
                   setShowMoreCategories(false);
                 }}
@@ -127,13 +135,20 @@ export function MatchControls({
                 <button
                   key={category}
                   type="button"
-                  disabled={!ready}
+                  aria-disabled={!ready}
                   title={
                     ready
                       ? category
-                      : `Insufficient approved ${selectedDifficulty} questions for ${category}`
+                      : "More questions are being added to this category."
                   }
                   onClick={() => {
+                    if (!ready) {
+                      setUnavailableHint(
+                        `${category}: More questions are being added to this category.`,
+                      );
+                      return;
+                    }
+                    setUnavailableHint(null);
                     onSelectCategory(category);
                     setShowMoreCategories(false);
                   }}
@@ -151,6 +166,12 @@ export function MatchControls({
               );
             })}
           </div>
+        )}
+
+        {unavailableHint && (
+          <p className="mt-1.5 text-[11px] text-[#65685F]" role="status">
+            {unavailableHint}
+          </p>
         )}
       </div>
 

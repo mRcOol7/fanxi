@@ -60,16 +60,17 @@ export async function getQuestionBankStats(): Promise<QuestionBankStats> {
     byCategory[q.category.name] = bucket;
   }
 
-  // Standard match (12 questions): 4 easy, 6 medium, 2 hard approved
-  // Advanced match (12 questions): 4 medium, 8 hard approved
+  // Full match + 3 Super Over reserves (30 unique approved questions):
+  // Standard: 4 easy, 12 medium, 14 hard approved
+  // Advanced: 10 medium, 20 hard approved
   const insufficientForStandard: string[] = [];
   const insufficientForAdvanced: string[] = [];
 
   for (const [name, counts] of Object.entries(byCategory)) {
-    if (counts.easy < 4 || counts.medium < 6 || counts.hard < 2) {
+    if (counts.easy < 4 || counts.medium < 12 || counts.hard < 14) {
       insufficientForStandard.push(name);
     }
-    if (counts.medium < 4 || counts.hard < 8) {
+    if (counts.medium < 10 || counts.hard < 20) {
       insufficientForAdvanced.push(name);
     }
   }

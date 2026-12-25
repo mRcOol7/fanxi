@@ -87,10 +87,6 @@ export async function getPracticeCategoryAvailability(): Promise<
 > {
   const stats = await getQuestionBankStats();
 
-  const cricketEasy =
-    (stats.byCategory["Cricket"]?.easy ?? 0) + (stats.byCategory["IPL"]?.easy ?? 0);
-  const cricketMed =
-    (stats.byCategory["Cricket"]?.medium ?? 0) + (stats.byCategory["IPL"]?.medium ?? 0);
   const cricketHard =
     (stats.byCategory["Cricket"]?.hard ?? 0) + (stats.byCategory["IPL"]?.hard ?? 0);
 
@@ -105,10 +101,13 @@ export async function getPracticeCategoryAvailability(): Promise<
     }
   }
 
+  // Matches loadMatchQuestionSet({ includeSuperOverReserve: true }):
+  // Mixed Standard: general (4 easy, 12 medium, 6 hard) + cricket/IPL (8 hard)
+  // Mixed Advanced: general (10 medium, 12 hard) + cricket/IPL (8 hard)
   const mixedStandardReady =
-    genEasy >= 4 && genMed >= 6 && cricketHard >= 2 && cricketEasy + cricketMed + cricketHard >= 2;
+    genEasy >= 4 && genMed >= 12 && genHard >= 6 && cricketHard >= 8;
   const mixedAdvancedReady =
-    genMed >= 4 && genHard >= 6 && cricketHard >= 2;
+    genMed >= 10 && genHard >= 12 && cricketHard >= 8;
 
   const list: PracticeCategoryAvailability[] = [
     {
@@ -118,12 +117,15 @@ export async function getPracticeCategoryAvailability(): Promise<
     },
   ];
 
+  // Individual category (12 normal + 18 Super Over reserve):
+  // Standard: 4 easy, 12 medium, 14 hard
+  // Advanced: 10 medium, 20 hard
   for (const cat of QUESTION_CATEGORIES) {
     const c = stats.byCategory[cat.name];
     list.push({
       category: cat.name,
-      standardReady: Boolean(c && c.easy >= 4 && c.medium >= 6 && c.hard >= 2),
-      advancedReady: Boolean(c && c.medium >= 4 && c.hard >= 8),
+      standardReady: Boolean(c && c.easy >= 4 && c.medium >= 12 && c.hard >= 14),
+      advancedReady: Boolean(c && c.medium >= 10 && c.hard >= 20),
     });
   }
 
