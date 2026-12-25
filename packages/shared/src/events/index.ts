@@ -1,6 +1,9 @@
 import type {
+  BatBowlChoice,
+  CoinSide,
   JoinQueuePayload,
   MatchFoundPayload,
+  MultiplayerMatchStatePayload,
   PresenceSnapshot,
   QueueJoinedPayload,
   QueueStatusPayload,
@@ -22,6 +25,13 @@ export const SOCKET_EVENTS = {
   MATCH_CANCELLED: "match_cancelled",
   MATCHMAKING_ERROR: "matchmaking_error",
   DEV_RELEASE_MATCH: "dev_release_match",
+  JOIN_MATCH_ROOM: "join_match_room",
+  MATCH_READY: "match_ready",
+  MATCH_STATE: "match_state",
+  TOSS_CALL: "toss_call",
+  TOSS_DECISION: "toss_decision",
+  LEAVE_MATCH: "leave_match",
+  MATCH_ERROR: "match_error",
 } as const;
 
 export interface ConnectionAckPayload {
@@ -63,6 +73,11 @@ export interface ServerToClientEvents {
     code: string;
     message: string;
   }) => void;
+  [SOCKET_EVENTS.MATCH_STATE]: (payload: MultiplayerMatchStatePayload) => void;
+  [SOCKET_EVENTS.MATCH_ERROR]: (payload: {
+    code: string;
+    message: string;
+  }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -71,6 +86,14 @@ export interface ClientToServerEvents {
   [SOCKET_EVENTS.JOIN_QUEUE]: (payload: JoinQueuePayload) => void;
   [SOCKET_EVENTS.LEAVE_QUEUE]: () => void;
   [SOCKET_EVENTS.DEV_RELEASE_MATCH]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.JOIN_MATCH_ROOM]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.MATCH_READY]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.TOSS_CALL]: (payload: { matchId: string; side: CoinSide }) => void;
+  [SOCKET_EVENTS.TOSS_DECISION]: (payload: {
+    matchId: string;
+    choice: BatBowlChoice;
+  }) => void;
+  [SOCKET_EVENTS.LEAVE_MATCH]: (payload: { matchId: string }) => void;
 }
 
 export interface InterServerEvents {

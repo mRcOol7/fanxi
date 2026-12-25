@@ -9,6 +9,7 @@ import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
 import { loadMatchQuestionSet } from "../game-engine";
 import { isPlayerOnline } from "../services/presence.service";
+import { createRoomForMatchedPair } from "./room.service";
 
 const ENTRY_TTL_SECONDS = 180;
 const MATCH_TTL_SECONDS = 300;
@@ -313,6 +314,22 @@ export async function runMatchmakingCycle(): Promise<MatchedPair[]> {
         if (reserved === 1) {
           usedInCycle.add(a.playerId);
           usedInCycle.add(b.playerId);
+
+          await createRoomForMatchedPair({
+            matchId,
+            category: a.category,
+            difficultyMode: a.difficultyMode,
+            playerA: {
+              playerId: a.playerId,
+              teamCode: a.teamCode,
+              rating: a.rating,
+            },
+            playerB: {
+              playerId: b.playerId,
+              teamCode: b.teamCode,
+              rating: b.rating,
+            },
+          });
 
           matchedPairs.push({
             matchId,

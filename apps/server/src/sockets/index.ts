@@ -20,6 +20,17 @@ import {
   runMatchmakingCycle,
 } from "../matchmaking/queue.service";
 import {
+  cancelMatchRoom,
+  joinAndReadyMatchRoom,
+  markPlayerDisconnectedInMatch,
+  markPlayerReconnectedInMatch,
+  submitTossCall,
+  submitTossDecision,
+  tickActiveMatchRooms,
+  toPublicMatchState,
+  type MultiplayerRoomRecord,
+} from "../matchmaking/room.service";
+import {
   getPresenceSnapshot,
   heartbeatPlayerSocket,
   registerPlayerSocket,
@@ -45,8 +56,50 @@ const releaseMatchSchema = z.object({
   matchId: z.string().trim().min(1).max(80),
 });
 
+const matchIdSchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+});
+
+const tossCallSchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+  side: z.enum(["heads", "tails"]),
+});
+
+const tossDecisionSchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+  choice: z.enum(["bat", "bowl"]),
+});
+
 let ioInstance: TypedSocketServer | null = null;
 let matchmakingInterval: NodeJS.Timeout | null = null;
+let roomTickInterval: NodeJS.Timeout | null = null;
+
+function emitMatchStateToParticipants(room: MultiplayerRoomRecord): void {
+  if (!ioInstance) return;
+  const now = Date.now();
+  ioInstance
+    .to(`player:${room.playerA.playerId}`)
+    .emit(SOCKET_EVENTS.MATCH_STATE, toPublicMatchState(room, room.playerA.playerId, now));
+  ioInstance
+    .to(`player:${room.playerB.playerId}`)
+    .emit(SOCKET_EVENTS.MATCH_STATE, toPublicMatchState(room, room.playerB.playerId, now));
+}
+
+async function dispatchRoomTickCycle(): Promise<void> {
+  if (!ioInstance) return;
+  try {
+    const changed = await tickActiveMatchRooms();
+    for (const room of changed) {
+      emitMatchStateToParticipants(room);
+    }
+    if (changed.some((r) => r.phase === "CANCELLED")) {
+      const snapshot = await getPresenceSnapshot();
+      broadcastPresence(snapshot);
+    }
+  } catch {
+    // Graceful no-op on transient Redis error
+  }
+}
 
 export function getSocketServer(): TypedSocketServer | null {
   return ioInstance;
@@ -142,6 +195,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       if (socket.data.authenticated && playerId) {
         await socket.join(`player:${playerId}`);
         try {
+          await markPlayerReconnectedInMatch(playerId);
           const snapshot = await registerPlayerSocket(
             playerId,
             socket.id,
@@ -266,6 +320,169 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
     });
 
+    socket.on(SOCKET_EVENTS.JOIN_MATCH_ROOM, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required to join match room.",
+        });
+        return;
+      }
+
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid match ID.",
+        });
+        return;
+      }
+
+      try {
+        const room = await joinAndReadyMatchRoom(
+          parsed.data.matchId,
+          socket.data.playerId,
+          false,
+        );
+        await socket.join(`match:${room.matchId}`);
+        socket.emit(
+          SOCKET_EVENTS.MATCH_STATE,
+          toPublicMatchState(room, socket.data.playerId),
+        );
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "JOIN_ROOM_FAILED",
+          message: err instanceof Error ? err.message : "Could not join match room.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.MATCH_READY, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid match ID.",
+        });
+        return;
+      }
+
+      try {
+        const room = await joinAndReadyMatchRoom(
+          parsed.data.matchId,
+          socket.data.playerId,
+          true,
+        );
+        await socket.join(`match:${room.matchId}`);
+        emitMatchStateToParticipants(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "MATCH_READY_FAILED",
+          message: err instanceof Error ? err.message : "Could not mark ready.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.TOSS_CALL, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+
+      const parsed = tossCallSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid coin toss call.",
+        });
+        return;
+      }
+
+      try {
+        const room = await submitTossCall(
+          parsed.data.matchId,
+          socket.data.playerId,
+          parsed.data.side,
+        );
+        emitMatchStateToParticipants(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "TOSS_CALL_FAILED",
+          message: err instanceof Error ? err.message : "Could not submit toss call.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.TOSS_DECISION, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+
+      const parsed = tossDecisionSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid bat/bowl decision.",
+        });
+        return;
+      }
+
+      try {
+        const room = await submitTossDecision(
+          parsed.data.matchId,
+          socket.data.playerId,
+          parsed.data.choice,
+        );
+        emitMatchStateToParticipants(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "TOSS_DECISION_FAILED",
+          message: err instanceof Error ? err.message : "Could not submit decision.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.LEAVE_MATCH, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+
+      try {
+        const room = await cancelMatchRoom(
+          parsed.data.matchId,
+          socket.data.playerId,
+          "Opponent left the match before start.",
+        );
+        if (room) {
+          emitMatchStateToParticipants(room);
+          const snapshot = await getPresenceSnapshot();
+          broadcastPresence(snapshot);
+        }
+      } catch {
+        // ignore
+      }
+    });
+
     socket.on("disconnect", async (reason) => {
       logger.info(`Socket disconnected: ${socket.id} (${reason})`);
       await readyPromise;
@@ -277,6 +494,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
           );
           if (fullyDisconnected) {
             await leaveMatchmakingQueue(socket.data.playerId);
+            await markPlayerDisconnectedInMatch(socket.data.playerId);
             const updated = await getPresenceSnapshot();
             broadcastPresence(updated);
           } else {
@@ -297,6 +515,14 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
   }, 1000);
   matchmakingInterval.unref();
 
+  if (roomTickInterval) {
+    clearInterval(roomTickInterval);
+  }
+  roomTickInterval = setInterval(() => {
+    void dispatchRoomTickCycle();
+  }, 250);
+  roomTickInterval.unref();
+
   return io;
 }
 
@@ -304,5 +530,9 @@ export function stopSocketBackgroundTasks(): void {
   if (matchmakingInterval) {
     clearInterval(matchmakingInterval);
     matchmakingInterval = null;
+  }
+  if (roomTickInterval) {
+    clearInterval(roomTickInterval);
+    roomTickInterval = null;
   }
 }

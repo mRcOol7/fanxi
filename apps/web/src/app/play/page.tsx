@@ -192,6 +192,7 @@ function PlayMatchmakingContent() {
           setMatchFound(payload);
           setError(null);
           setLoading(false);
+          routerRef.current.push(`/match/${payload.matchId}`);
         });
 
         socket.on(SOCKET_EVENTS.MATCH_CANCELLED, () => {
@@ -390,25 +391,8 @@ function PlayMatchmakingContent() {
             </div>
 
             <p className="text-xs text-[#65685F]">
-              Match reserved ({matchFound.matchId.slice(0, 14)}…). Real-time multiplayer
-              gameplay begins in Phase 8.2.
+              Entering match room...
             </p>
-
-            <div className="flex flex-wrap items-center justify-center gap-2 border-t border-[#D6D2C5] pt-4">
-              <button
-                type="button"
-                onClick={handleReleaseMatch}
-                className="border border-[#AB422B] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#AB422B] hover:bg-[#AB422B] hover:text-[#FCFAF4]"
-              >
-                Release Match (Dev Reset)
-              </button>
-              <Link
-                href="/"
-                className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
-              >
-                Home
-              </Link>
-            </div>
           </section>
         )}
 

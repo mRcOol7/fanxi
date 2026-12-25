@@ -263,3 +263,56 @@ export interface MatchFoundPayload {
     rating: number;
   };
 }
+
+export type CoinSide = "heads" | "tails";
+export type BatBowlChoice = "bat" | "bowl";
+
+export type MultiplayerMatchPhase =
+  | "WAITING_FOR_PLAYERS"
+  | "MATCH_INTRO"
+  | "TOSS_CALL"
+  | "COIN_SPIN"
+  | "BAT_BOWL_DECISION"
+  | "FIRST_INNINGS_READY"
+  | "CANCELLED";
+
+export interface MultiplayerMatchStatePayload {
+  matchId: string;
+  phase: MultiplayerMatchPhase;
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  serverNowMs: number;
+  phaseDeadlineAtMs: number | null;
+  you: {
+    teamCode: string;
+    rating: number;
+    ready: boolean;
+  };
+  opponent: {
+    teamCode: string;
+    rating: number;
+    ready: boolean;
+  };
+  toss: {
+    youAreCaller: boolean;
+    callerTeamCode: string;
+    calledSide: CoinSide | null;
+    coinResult: CoinSide | null;
+    youWonToss: boolean | null;
+    winnerTeamCode: string | null;
+    animationStartAtMs: number | null;
+    decisionDeadlineAtMs: number | null;
+    decision: BatBowlChoice | null;
+  } | null;
+  innings: {
+    number: 1;
+    battingTeamCode: string;
+    bowlingTeamCode: string;
+    localRole: "batting" | "bowling";
+    runs: number;
+    wickets: number;
+    ballsRemaining: number;
+    wicketsRemaining: number;
+  } | null;
+  cancellationReason: string | null;
+}
