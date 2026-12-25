@@ -1,0 +1,329 @@
+"use client";
+
+import { useState } from "react";
+import Link from "next/link";
+import { ChevronDown, ChevronUp, Download, Share2 } from "lucide-react";
+import { TeamLogo } from "@/components/TeamLogo";
+import { IPL_TEAMS } from "@/config/teams";
+import type {
+  InningsSummary,
+  MatchResultFixture,
+  TeamScorecardRow,
+} from "@/features/gameplay/resultFixtures";
+import { generateMatchResultPng } from "@/utils/shareResultImage";
+import { cn } from "@/utils/cn";
+
+interface MatchResultCardProps {
+  fixture: MatchResultFixture;
+}
+
+export function MatchResultCard({ fixture }: MatchResultCardProps) {
+  const [expandedInnings, setExpandedInnings] = useState<Record<string, boolean>>({});
+  const [shareStatus, setShareStatus] = useState<string | null>(null);
+
+  const winnerTeam = fixture.winnerTeamId
+    ? IPL_TEAMS.find((t) => t.id === fixture.winnerTeamId) ?? null
+    : null;
+
+  const badgeLabel =
+    fixture.outcomeType === "victory"
+      ? "Victory"
+      : fixture.outcomeType === "defeat"
+        ? "Defeat"
+        : "Draw";
+
+  const toggleInnings = (label: string) => {
+    setExpandedInnings((prev) => ({ ...prev, [label]: !prev[label] }));
+  };
+
+  const handleShare = async () => {
+    setShareStatus("Generating image...");
+    try {
+      const blob = await generateMatchResultPng(fixture);
+      const file = new File([blob], "fanxi-match-result.png", {
+        type: "image/png",
+      });
+
+      if (
+        typeof navigator !== "undefined" &&
+        typeof navigator.share === "function" &&
+        typeof navigator.canShare === "function" &&
+        navigator.canShare({ files: [file] })
+      ) {
+        await navigator.share({
+          title: "FanXI — Brain Cricket",
+          text: fixture.headline,
+          files: [file],
+        });
+        setShareStatus("Shared.");
+        return;
+      }
+
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "fanxi-match-result.png";
+      a.click();
+      URL.revokeObjectURL(url);
+      setShareStatus("Downloaded fanxi-match-result.png");
+    } catch {
+      setShareStatus("Could not share or download image.");
+    }
+  };
+
+  const allInnings: InningsSummary[] = [
+    ...fixture.innings,
+    ...(fixture.superOverInnings ?? []),
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* 1. Match Result Summary */}
+      <section
+        aria-label="Match Result"
+        className="border border-[#D6D2C5] bg-[#FCFAF4] p-4 sm:p-5 text-center space-y-3"
+      >
+        <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider">
+          <span
+            className={cn(
+              fixture.outcomeType === "victory"
+                ? "text-[#185440]"
+                : fixture.outcomeType === "defeat"
+                  ? "text-[#AB422B]"
+                  : "text-[#65685F]",
+            )}
+          >
+            {badgeLabel}
+          </span>
+          <span className="text-[#65685F]">Match Complete</span>
+        </div>
+
+        {winnerTeam && (
+          <div className="flex justify-center pt-1">
+            <TeamLogo team={winnerTeam} size="lg" fallbackMode="monogram" />
+          </div>
+        )}
+
+        <h2 className="font-editorial text-2xl font-bold text-[#20251F]">
+          {fixture.headline}
+        </h2>
+
+        <div className="grid grid-cols-2 gap-2 border-t border-[#D6D2C5] pt-3 text-xs tabular-nums">
+          {fixture.innings.map((inn) => {
+            const team = IPL_TEAMS.find((t) => t.id === inn.battingTeamId)!;
+            return (
+              <div key={inn.label} className="flex items-center justify-center gap-2">
+                <TeamLogo team={team} size="sm" fallbackMode="monogram" />
+                <span className="font-semibold text-[#20251F]">
+                  {team.shortName} {inn.runs}/{inn.wickets}
+                </span>
+                <span className="text-[#65685F]">({inn.overs})</span>
+              </div>
+            );
+          })}
+        </div>
+
+        {fixture.superOverInnings && (
+          <div className="border-t border-[#D6D2C5]/70 pt-2 text-xs text-[#65685F] tabular-nums">
+            <span className="font-semibold text-[#20251F] mr-2">Super Over:</span>
+            {fixture.superOverInnings
+              .map((so) => {
+                const t = IPL_TEAMS.find((x) => x.id === so.battingTeamId)!;
+                return `${t.shortName} ${so.runs}/${so.wickets} (${so.overs})`;
+              })
+              .join(" · ")}
+          </div>
+        )}
+
+        {/* Phase 10 Rating Placeholder */}
+        <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">
+          Rating updates will appear here once ranked play is enabled.
+        </p>
+      </section>
+
+      {/* 2. Detailed Scorecard */}
+      <ScorecardTable title="Match Scorecard" rows={fixture.teamStats} />
+
+      {fixture.superOverStats && (
+        <ScorecardTable
+          title="Super Over Scorecard"
+          rows={fixture.superOverStats}
+        />
+      )}
+
+      {/* 3. Expandable Ball-by-Ball History */}
+      <section
+        aria-label="Ball-by-Ball History"
+        className="border border-[#D6D2C5] bg-[#FCFAF4] divide-y divide-[#D6D2C5]"
+      >
+        <div className="px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#65685F]">
+          Ball-by-Ball History
+        </div>
+
+        {allInnings.map((inn) => {
+          const team = IPL_TEAMS.find((t) => t.id === inn.battingTeamId)!;
+          const isOpen = Boolean(expandedInnings[inn.label]);
+
+          return (
+            <div key={inn.label}>
+              <button
+                type="button"
+                onClick={() => toggleInnings(inn.label)}
+                aria-expanded={isOpen}
+                className="flex w-full items-center justify-between px-4 py-2.5 text-left text-xs hover:bg-[#F5F2E9]/70"
+              >
+                <span className="font-semibold text-[#20251F]">
+                  {inn.label} · {team.shortName} {inn.runs}/{inn.wickets} ({inn.overs})
+                </span>
+                {isOpen ? (
+                  <ChevronUp className="h-4 w-4 text-[#65685F]" />
+                ) : (
+                  <ChevronDown className="h-4 w-4 text-[#65685F]" />
+                )}
+              </button>
+
+              {isOpen && (
+                <div className="divide-y divide-[#D6D2C5]/70 border-t border-[#D6D2C5] bg-[#F5F2E9]/60 px-4">
+                  {inn.balls.map((b) => (
+                    <div key={`${inn.label}-${b.ballNumber}`} className="py-2.5 text-xs space-y-1">
+                      <div className="flex items-center justify-between gap-2 tabular-nums">
+                        <span className="font-semibold text-[#20251F]">
+                          {b.overNotation} · {b.strategy}
+                        </span>
+                        <span
+                          className={cn(
+                            "font-bold",
+                            b.resultLabel === "W" ? "text-[#AB422B]" : "text-[#185440]",
+                          )}
+                        >
+                          {b.resultLabel === "W" ? "WICKET" : `${b.resultLabel} runs`} ({b.updatedScore})
+                        </span>
+                      </div>
+                      <p className="text-[#20251F]">{b.questionText}</p>
+                      <div className="text-[11px] text-[#65685F]">
+                        You: {b.userOutcome} · Opp: {b.opponentOutcome} · Answer:{" "}
+                        <strong className="text-[#20251F]">{b.correctAnswer}</strong>
+                      </div>
+                      <p className="text-[11px] text-[#65685F]">{b.explanation}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </section>
+
+      {/* 4. Result Actions */}
+      <section aria-label="Result Actions" className="space-y-2">
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="min-h-[40px] bg-[#185440]/60 px-3 py-2 text-xs font-medium text-[#FCFAF4] cursor-not-allowed"
+          >
+            Play Again
+          </button>
+
+          <button
+            type="button"
+            disabled
+            aria-disabled="true"
+            className="min-h-[40px] border border-[#185440]/45 px-3 py-2 text-xs font-medium text-[#185440]/65 cursor-not-allowed"
+          >
+            Rematch
+          </button>
+
+          <button
+            type="button"
+            onClick={() => void handleShare()}
+            className="col-span-2 sm:col-span-1 min-h-[40px] inline-flex items-center justify-center gap-1.5 border border-[#185440] bg-[#FCFAF4] px-3 py-2 text-xs font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+          >
+            <Share2 className="h-3.5 w-3.5" />
+            <Download className="h-3.5 w-3.5" />
+            <span>Share Result</span>
+          </button>
+        </div>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs pt-1">
+          <div className="flex items-center gap-4">
+            <Link
+              href="/#global-rankings-heading"
+              className="font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 hover:text-[#185440]"
+            >
+              View Rankings
+            </Link>
+            <Link
+              href="/"
+              className="font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 hover:text-[#185440]"
+            >
+              Home
+            </Link>
+          </div>
+
+          {shareStatus && <span className="text-[11px] text-[#185440]">{shareStatus}</span>}
+        </div>
+      </section>
+    </div>
+  );
+}
+
+function ScorecardTable({
+  title,
+  rows,
+}: {
+  title: string;
+  rows: [TeamScorecardRow, TeamScorecardRow];
+}) {
+  const [a, b] = rows;
+  const teamA = IPL_TEAMS.find((t) => t.id === a.teamId)!;
+  const teamB = IPL_TEAMS.find((t) => t.id === b.teamId)!;
+
+  const metrics: Array<{ label: string; valA: string | number; valB: string | number }> = [
+    { label: "Runs", valA: a.runs, valB: b.runs },
+    { label: "Balls Faced", valA: a.ballsFaced, valB: b.ballsFaced },
+    { label: "Wickets Lost", valA: a.wicketsLost, valB: b.wicketsLost },
+    { label: "Wickets Taken", valA: a.wicketsTaken, valB: b.wicketsTaken },
+    { label: "Fours / Sixes", valA: `${a.fours} / ${a.sixes}`, valB: `${b.fours} / ${b.sixes}` },
+    { label: "Dot Balls", valA: a.dotBalls, valB: b.dotBalls },
+    { label: "Strike Rate", valA: a.strikeRate, valB: b.strikeRate },
+    { label: "Bowling Economy", valA: a.bowlingEconomy, valB: b.bowlingEconomy },
+    { label: "Correct / Wrong", valA: `${a.correctAnswers} / ${a.incorrectAnswers}`, valB: `${b.correctAnswers} / ${b.incorrectAnswers}` },
+    { label: "Timeouts", valA: a.timeouts, valB: b.timeouts },
+    { label: "Knowledge Accuracy", valA: a.accuracy, valB: b.accuracy },
+    {
+      label: "Def / Bal / Agg",
+      valA: `${a.strategies.defensive} / ${a.strategies.balanced} / ${a.strategies.aggressive}`,
+      valB: `${b.strategies.defensive} / ${b.strategies.balanced} / ${b.strategies.aggressive}`,
+    },
+  ];
+
+  return (
+    <section className="border border-[#D6D2C5] bg-[#FCFAF4]">
+      <div className="border-b border-[#D6D2C5] px-4 py-2.5 text-xs font-semibold uppercase tracking-wider text-[#65685F]">
+        {title}
+      </div>
+      <div className="overflow-x-auto">
+        <table className="w-full border-collapse text-xs tabular-nums">
+          <thead>
+            <tr className="border-b border-[#D6D2C5] bg-[#F5F2E9] text-[#65685F]">
+              <th className="px-3 py-2 text-left font-semibold">Metric</th>
+              <th className="px-3 py-2 text-right font-semibold">{teamA.shortName}</th>
+              <th className="px-3 py-2 text-right font-semibold">{teamB.shortName}</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y divide-[#D6D2C5]/70">
+            {metrics.map((m) => (
+              <tr key={m.label}>
+                <td className="px-3 py-1.5 text-[#65685F]">{m.label}</td>
+                <td className="px-3 py-1.5 text-right font-medium text-[#20251F]">{m.valA}</td>
+                <td className="px-3 py-1.5 text-right font-medium text-[#20251F]">{m.valB}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  );
+}

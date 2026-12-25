@@ -18,6 +18,7 @@ import {
 import { DeliveryHistory } from "@/components/gameplay/DeliveryHistory";
 import { InningsTransitionCard } from "@/components/gameplay/InningsTransitionCard";
 import { MatchIntroCard } from "@/components/gameplay/MatchIntroCard";
+import { MatchResultCard } from "@/components/gameplay/MatchResultCard";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
@@ -25,10 +26,13 @@ import {
   PREVIEW_BASE_STATE,
   PREVIEW_DEMO_QUESTIONS,
   type GameplayPreviewState,
-  type PreviewPhase,
   type PreviewRole,
   type SimulatedOpponentOutcome,
 } from "@/features/gameplay/previewFixtures";
+import {
+  RESULT_FIXTURES,
+  type ResultPreviewKey,
+} from "@/features/gameplay/resultFixtures";
 import {
   calculatePublicDeliveryOutcome,
   type PublicStrategy,
@@ -53,7 +57,17 @@ type FlowScreen =
   | "active_delivery"
   | "innings_break"
   | "target_chase"
-  | "super_over";
+  | "super_over"
+  | "match_result";
+
+const RESULT_CONTROLS: Array<{ id: ResultPreviewKey; label: string }> = [
+  { id: "win_by_runs", label: "Win by runs" },
+  { id: "win_by_wickets", label: "Win by wickets" },
+  { id: "defeat", label: "Defeat" },
+  { id: "all_out", label: "All out" },
+  { id: "super_over_win", label: "Super Over victory" },
+  { id: "draw", label: "Draw" },
+];
 
 const FLOW_CONTROLS: Array<{ id: FlowScreen; label: string }> = [
   { id: "opponent_found", label: "Opponent Found" },
@@ -110,6 +124,7 @@ function mapOutcomeToPreset(outcome: ScoringPreview): GroundAnimationPreset {
 export default function DevGameplayPreviewPage() {
   const [state, setState] = useState<GameplayPreviewState>(PREVIEW_BASE_STATE);
   const [flowScreen, setFlowScreen] = useState<FlowScreen>("active_delivery");
+  const [resultKey, setResultKey] = useState<ResultPreviewKey>("win_by_runs");
   const [autoSequence, setAutoSequence] = useState(false);
   const [coinSide, setCoinSide] = useState<CoinSide>("heads");
   const [batBowlChoice, setBatBowlChoice] = useState<BatBowlChoice>("bat");
@@ -260,8 +275,8 @@ export default function DevGameplayPreviewPage() {
         phase: "delivery_result",
         answerStatus: timedOut ? "timeout" : "both_answered",
         opponentAnswered: prev.opponentOutcome !== "timeout",
-        resultLabel: outcome.label,
-        resultSummary: outcome.explanation,
+        resultLabel: "",
+        resultSummary: "",
       }));
 
       setAnimPreset(mapOutcomeToPreset(outcome));
@@ -297,8 +312,8 @@ export default function DevGameplayPreviewPage() {
             phase: "delivery_result",
             answerStatus: "timeout",
             opponentAnswered: prev.opponentOutcome !== "timeout",
-            resultLabel: outcome.label,
-            resultSummary: outcome.explanation,
+            resultLabel: "",
+            resultSummary: "",
           };
         }
         return { ...prev, questionTimerSeconds: prev.questionTimerSeconds - 1 };
@@ -385,6 +400,8 @@ export default function DevGameplayPreviewPage() {
         wickets: prev.wickets + (outcome.isWicket ? 1 : 0),
         ballsBowled: nextBalls,
         deliveries: nextDeliveries,
+        resultLabel: outcome.label,
+        resultSummary: outcome.explanation,
         answerStatus: "answer_revealed",
       };
     });
@@ -414,6 +431,8 @@ export default function DevGameplayPreviewPage() {
         questionIndex: (prev.questionIndex + 1) % PREVIEW_DEMO_QUESTIONS.length,
         lockedOptionIndex: null,
         opponentAnswered: false,
+        resultLabel: "",
+        resultSummary: "",
       };
     });
   };
@@ -580,6 +599,10 @@ export default function DevGameplayPreviewPage() {
               />
             )}
 
+            {flowScreen === "match_result" && (
+              <MatchResultCard fixture={RESULT_FIXTURES[resultKey]} />
+            )}
+
             {flowScreen === "active_delivery" && (
               <>
                 <ScoreboardBar
@@ -692,6 +715,31 @@ export default function DevGameplayPreviewPage() {
                 )}
               >
                 {f.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 border-t border-[#D6D2C5]/70 pt-2">
+            <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
+              Results:
+            </span>
+            {RESULT_CONTROLS.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => {
+                  setAutoSequence(false);
+                  setResultKey(r.id);
+                  setFlowScreen("match_result");
+                }}
+                className={cn(
+                  "border px-2 py-0.5",
+                  flowScreen === "match_result" && resultKey === r.id
+                    ? "border-[#185440] bg-[#185440] text-[#FCFAF4]"
+                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F] hover:border-[#185440]",
+                )}
+              >
+                {r.label}
               </button>
             ))}
           </div>
