@@ -53,20 +53,20 @@ interface TimelineRenderState {
 
 // Measured sprite anchor coordinates in ground percentage units
 const ANCHORS = {
-  groundBaselineY: 14,
-  release: { x: 31.1, y: 67.8 }, // bowler-delivery frame 4 raised fingertips
-  wicketImpact: { x: 86.5, y: 26 },
+  groundBaselineY: 13,
+  release: { x: 33.1, y: 66.8 }, // bowler-delivery frame 4 raised fingertips at crease (left=22%)
+  wicketImpact: { x: 86.5, y: 25 },
   batContact: {
-    defensive: { x: 72.1, y: 23.0 }, // batter-defensive frame 3 blade midpoint
-    balanced: { x: 70.7, y: 29.5 }, // batter-balanced frame 4 blade midpoint
-    aggressive: { x: 71.3, y: 37.6 }, // batter-aggressive frame 5 blade midpoint
+    defensive: { x: 72.1, y: 22.0 }, // batter-defensive frame 3 blade midpoint
+    balanced: { x: 70.7, y: 28.5 }, // batter-balanced frame 4 blade midpoint
+    aggressive: { x: 71.3, y: 36.6 }, // batter-aggressive frame 5 blade midpoint
   },
 } as const;
 
 const INITIAL_RENDER_STATE: TimelineRenderState = {
   bowlerAnim: "idle",
   bowlerFrame: undefined,
-  bowlerX: 6,
+  bowlerX: 8,
   batterAnim: "idle",
   batterFrame: undefined,
   ballVisible: false,
@@ -168,29 +168,29 @@ export function CricketGround({
         return;
       }
 
-      // 1. Bowler stays at crease through follow-through, no premature idle snap
+      // 1. Bowler runs from 8% to 22% (bowling crease inside pitch) and stays through follow-through
       let bowlerAnim: BowlerAnimState = "idle";
       let bowlerFrame: number | undefined = undefined;
-      let bowlerX = 6;
+      let bowlerX = 8;
 
       if (t < T_RUNUP_END) {
         const u = t / T_RUNUP_END;
         bowlerAnim = "runup";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 6 + u * 14; // 6% -> 20%
+        bowlerX = 8 + u * 14; // 8% -> 22%
       } else if (t < T_DELIVERY_END) {
         const u = (t - T_RUNUP_END) / (T_DELIVERY_END - T_RUNUP_END);
         bowlerAnim = "delivery";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 20;
+        bowlerX = 22;
       } else if (t < T_DELIVERY_END + 220) {
         bowlerAnim = "delivery";
         bowlerFrame = 5;
-        bowlerX = 20;
+        bowlerX = 22;
       } else {
         bowlerAnim = "idle";
         bowlerFrame = undefined;
-        bowlerX = 20;
+        bowlerX = 22;
       }
 
       // 2. Batter swing aligned so blade contact frame lands at T_BAT_CONTACT
@@ -332,18 +332,18 @@ export function CricketGround({
         className="absolute inset-0 h-full w-full object-cover object-center"
       />
 
-      {/* Layer 2: Pitch aligned using visible artwork bounds (x:63..897, y:104..183) with natural proportions */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-[-14%] flex justify-center">
+      {/* Layer 2: Pitch visible artwork (y:104..183 = 28.6% of height) mapped cleanly to bottom 8%..30% */}
+      <div className="pointer-events-none absolute inset-x-[2%] bottom-[8%] h-[22%] overflow-hidden">
         <img
           src={GAMEPLAY_ASSETS.pitch}
           alt="Cricket pitch"
-          className="h-auto w-[104%] max-w-none"
+          className="w-full h-[350%] max-w-none -translate-y-[37.1%]"
         />
       </div>
 
-      {/* Layer 3: Bowler Ground Shadow & Sprite (left, facing right) */}
+      {/* Layer 3: Bowler Ground Shadow & Sprite (left, feet on pitch at bottom 13%) */}
       <div
-        className="pointer-events-none absolute bottom-[14%] h-[56%] aspect-square"
+        className="pointer-events-none absolute bottom-[13%] h-[56%] aspect-square"
         style={{ left: `${render.bowlerX}%` }}
       >
         <div
@@ -363,7 +363,7 @@ export function CricketGround({
       </div>
 
       {/* Layer 4: Wickets (immediately behind batter on right, aligned on pitch) */}
-      <div className="pointer-events-none absolute bottom-[14%] right-[10%] h-[34%] w-[7%]">
+      <div className="pointer-events-none absolute bottom-[13%] right-[10%] h-[34%] w-[7%]">
         {render.wicketsBroken ? (
           <SpriteAnimation
             src={SPRITE_SPECS.wicketsBreaking.src}
@@ -383,8 +383,8 @@ export function CricketGround({
         )}
       </div>
 
-      {/* Layer 5: Batter Ground Shadow & Sprite (right, facing left) */}
-      <div className="pointer-events-none absolute bottom-[14%] right-[13.5%] h-[56%] aspect-square">
+      {/* Layer 5: Batter Ground Shadow & Sprite (right, feet on pitch at bottom 13%) */}
+      <div className="pointer-events-none absolute bottom-[13%] right-[13.5%] h-[56%] aspect-square">
         <div
           aria-hidden="true"
           className="absolute bottom-[1%] left-1/2 h-[7%] w-[48%] -translate-x-1/2 rounded-full bg-[#20251F]/25 blur-[1px]"
@@ -465,7 +465,7 @@ export function CricketGround({
           {/* Pitch visible bounds */}
           <div
             className="absolute border border-dashed border-amber-600/80"
-            style={{ left: "5%", right: "5%", bottom: "10%", top: "64%" }}
+            style={{ left: "8%", right: "8%", bottom: "8%", top: "70%" }}
           />
           {/* Release point */}
           <DebugDot x={ANCHORS.release.x} y={ANCHORS.release.y} label="Rel" color="bg-emerald-600" />
