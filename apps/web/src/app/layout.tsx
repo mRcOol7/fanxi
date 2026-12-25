@@ -1,19 +1,38 @@
 import type { Metadata } from "next";
 import { APP_NAME } from "@fanxi/shared";
+import { ENV } from "@/config/env";
 import "@/styles/globals.css";
 
+const SOCIAL_TITLE = `${APP_NAME} — Play Cricket With Your Brain.`;
+const SOCIAL_DESCRIPTION =
+  "Pick your team. Face a rival fan. Play cricket with your knowledge.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(ENV.SITE_URL),
   title: `${APP_NAME} — Brain Cricket`,
-  description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
+  description: SOCIAL_DESCRIPTION,
+  icons: {
+    icon: "/assets/brand/fanxi-crest.png",
+    apple: "/assets/brand/fanxi-crest.png",
+  },
   openGraph: {
-    title: `${APP_NAME} — Brain Cricket`,
-    description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
-    images: [{ url: "/assets/social/og-card.png", width: 1200, height: 630, alt: "FanXI" }],
+    title: SOCIAL_TITLE,
+    description: SOCIAL_DESCRIPTION,
+    type: "website",
+    url: "/",
+    images: [
+      {
+        url: "/assets/social/og-card.png",
+        width: 1200,
+        height: 630,
+        alt: SOCIAL_TITLE,
+      },
+    ],
   },
   twitter: {
     card: "summary_large_image",
-    title: `${APP_NAME} — Brain Cricket`,
-    description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
+    title: SOCIAL_TITLE,
+    description: SOCIAL_DESCRIPTION,
     images: ["/assets/social/og-card.png"],
   },
 };

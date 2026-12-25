@@ -2,7 +2,6 @@
 
 import { useEffect } from "react";
 import { X } from "lucide-react";
-import { OptionalAssetImage } from "@/components/OptionalAssetImage";
 import {
   HOW_TO_PLAY_RULES,
   INFO_MODAL_CONTENT,
@@ -62,11 +61,13 @@ export function InfoModal({ topic, onClose }: InfoModalProps) {
 
         {isHowToPlay ? (
           <div className="mt-4 space-y-4 text-sm text-[#20251F]">
-            <OptionalAssetImage
-              src="/assets/illustrations/brain-cricket-emblem.png"
-              alt="Brain Cricket"
-              className="h-20 w-auto object-contain"
-            />
+            <div className="flex justify-center">
+              <img
+                src="/assets/illustrations/brain-cricket-emblem.png"
+                alt="Brain Cricket illustration"
+                className="h-24 w-auto object-contain sm:h-28"
+              />
+            </div>
 
             <div>
               <h3 className="text-xs font-semibold uppercase tracking-wider text-[#185440]">

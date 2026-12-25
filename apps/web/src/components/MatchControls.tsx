@@ -194,7 +194,7 @@ export function MatchControls({
           </div>
 
           <p className="text-[11px] text-[#65685F]">
-            Matchmaking and practice modes open in Phase 2.
+            Online matches and practice are coming soon.
           </p>
         </div>
       </div>

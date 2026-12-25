@@ -2,7 +2,6 @@
 
 import { Volume2, VolumeX } from "lucide-react";
 import { APP_NAME, ConnectionState } from "@fanxi/shared";
-import { OptionalAssetImage } from "@/components/OptionalAssetImage";
 import { LANGUAGES, type InfoModalTopic, type LanguageCode } from "@/config/game";
 
 interface HeaderProps {
@@ -40,10 +39,10 @@ export function Header({
     <header className="border-b border-[#D6D2C5] py-3">
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-2.5 min-w-0">
-          <OptionalAssetImage
+          <img
             src="/assets/brand/fanxi-crest.png"
             alt={`${APP_NAME} crest`}
-            className="h-6 w-6 shrink-0 object-contain"
+            className="h-7 w-7 shrink-0 object-contain sm:h-9 sm:w-9"
           />
           <span className="font-editorial text-2xl font-bold tracking-tight text-[#20251F]">
             {APP_NAME}
