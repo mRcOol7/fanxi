@@ -3,6 +3,7 @@ import { createApp } from "./app";
 import { disconnectPostgres } from "./config/database";
 import { env } from "./config/env";
 import { disconnectRedis } from "./config/redis";
+import { ensureTeamsSeeded } from "./services/team.service";
 import { initializeSocketServer } from "./sockets";
 import { logger } from "./utils/logger";
 
@@ -10,9 +11,21 @@ const app = createApp();
 const httpServer = http.createServer(app);
 const io = initializeSocketServer(httpServer);
 
-httpServer.listen(env.PORT, () => {
-  logger.info(`Server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
-});
+async function bootstrap(): Promise<void> {
+  try {
+    await ensureTeamsSeeded();
+  } catch (error) {
+    logger.warn(
+      `Could not verify team seed on startup: ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
+
+  httpServer.listen(env.PORT, () => {
+    logger.info(`Server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);
+  });
+}
+
+void bootstrap();
 
 let isShuttingDown = false;
 

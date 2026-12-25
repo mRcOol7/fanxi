@@ -14,6 +14,11 @@ const envSchema = z.object({
     .min(1)
     .default("postgresql://fanxi:fanxi_dev_password@localhost:5432/fanxi?schema=public"),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
+  SESSION_SECRET: z
+    .string()
+    .min(16)
+    .default("fanxi-dev-session-secret-change-in-production"),
+  SESSION_TTL_DAYS: z.coerce.number().int().positive().default(30),
 });
 
 const parsed = envSchema.safeParse(process.env);

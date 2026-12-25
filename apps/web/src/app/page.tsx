@@ -1,6 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import type {
+  PublicPlayerPreferences,
+  PublicPlayerStats,
+  UpdatePreferencesRequest,
+} from "@fanxi/shared";
 import { Footer } from "@/components/Footer";
 import { GlobalRankings } from "@/components/GlobalRankings";
 import { Header } from "@/components/Header";
@@ -14,18 +19,149 @@ import type {
   LanguageCode,
   QuizCategory,
 } from "@/config/game";
-import type { TeamId } from "@/config/teams";
+import type { IplTeam, TeamId } from "@/config/teams";
 import { useSocketStatus } from "@/hooks/useSocketStatus";
+import {
+  initAnonymousSession,
+  savePlayerPreferences,
+  savePlayerTeam,
+} from "@/services/player.service";
+
+type SyncMessage = {
+  type: "SESSION_SYNC";
+  stats: PublicPlayerStats;
+  preferences: PublicPlayerPreferences;
+};
+
+const SYNC_CHANNEL_NAME = "fanxi_session_sync";
 
 export default function HomePage() {
-  const { status: socketStatus } = useSocketStatus();
+  const [sessionReady, setSessionReady] = useState(false);
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
+  const [stats, setStats] = useState<PublicPlayerStats | null>(null);
 
   const [selectedTeamId, setSelectedTeamId] = useState<TeamId | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<QuizCategory>("Mixed");
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel>("Standard");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [language, setLanguage] = useState<LanguageCode>("en");
+
+  const [isSavingTeam, setIsSavingTeam] = useState(false);
+  const [teamError, setTeamError] = useState<string | null>(null);
+  const [prefError, setPrefError] = useState<string | null>(null);
   const [modalTopic, setModalTopic] = useState<InfoModalTopic | null>(null);
+
+  const channelRef = useRef<BroadcastChannel | null>(null);
+  const { status: socketStatus } = useSocketStatus(sessionReady);
+
+  const applyServerState = (
+    nextStats: PublicPlayerStats,
+    nextPrefs: PublicPlayerPreferences,
+  ) => {
+    setStats(nextStats);
+    setSelectedTeamId((nextStats.selectedTeamCode as TeamId | null) ?? null);
+    setSelectedCategory(nextPrefs.category as QuizCategory);
+    setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
+    setSoundEnabled(nextPrefs.soundEnabled);
+    setLanguage(nextPrefs.language as LanguageCode);
+  };
+
+  const broadcastSync = (
+    nextStats: PublicPlayerStats,
+    nextPrefs: PublicPlayerPreferences,
+  ) => {
+    const msg: SyncMessage = {
+      type: "SESSION_SYNC",
+      stats: nextStats,
+      preferences: nextPrefs,
+    };
+    channelRef.current?.postMessage(msg);
+  };
+
+  useEffect(() => {
+    let active = true;
+
+    if (typeof window !== "undefined" && "BroadcastChannel" in window) {
+      const channel = new BroadcastChannel(SYNC_CHANNEL_NAME);
+      channel.onmessage = (event: MessageEvent<SyncMessage>) => {
+        if (event.data?.type === "SESSION_SYNC" && active) {
+          applyServerState(event.data.stats, event.data.preferences);
+        }
+      };
+      channelRef.current = channel;
+    }
+
+    async function bootstrapSession() {
+      try {
+        const data = await initAnonymousSession();
+        if (!active) return;
+        setCsrfToken(data.csrfToken);
+        applyServerState(data.stats, data.preferences);
+      } catch {
+        // Keep current UI usable even if backend is temporarily unreachable.
+      } finally {
+        if (active) setSessionReady(true);
+      }
+    }
+
+    void bootstrapSession();
+
+    return () => {
+      active = false;
+      channelRef.current?.close();
+      channelRef.current = null;
+    };
+  }, []);
+
+  const currentPreferencesSnapshot = (): PublicPlayerPreferences => ({
+    category: selectedCategory,
+    difficulty: selectedDifficulty,
+    soundEnabled,
+    language,
+  });
+
+  const handleSelectTeam = async (team: IplTeam) => {
+    if (!csrfToken) {
+      setTeamError("Session is not ready yet. Please check your connection.");
+      return;
+    }
+
+    setTeamError(null);
+    setIsSavingTeam(true);
+
+    try {
+      const result = await savePlayerTeam(team.id, csrfToken);
+      setStats(result.stats);
+      setSelectedTeamId((result.stats.selectedTeamCode as TeamId | null) ?? null);
+      broadcastSync(result.stats, currentPreferencesSnapshot());
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : "Could not save team selection.");
+    } finally {
+      setIsSavingTeam(false);
+    }
+  };
+
+  const handleUpdatePreferences = async (patch: UpdatePreferencesRequest) => {
+    if (!csrfToken) {
+      setPrefError("Unable to save preferences while offline.");
+      return;
+    }
+
+    setPrefError(null);
+    try {
+      const result = await savePlayerPreferences(patch, csrfToken);
+      const nextPrefs = result.preferences;
+      setSelectedCategory(nextPrefs.category as QuizCategory);
+      setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
+      setSoundEnabled(nextPrefs.soundEnabled);
+      setLanguage(nextPrefs.language as LanguageCode);
+      if (stats) {
+        broadcastSync(stats, nextPrefs);
+      }
+    } catch (err) {
+      setPrefError(err instanceof Error ? err.message : "Failed to save preference.");
+    }
+  };
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
@@ -33,9 +169,9 @@ export default function HomePage() {
         <Header
           socketStatus={socketStatus}
           soundEnabled={soundEnabled}
-          onToggleSound={() => setSoundEnabled((prev) => !prev)}
+          onToggleSound={() => void handleUpdatePreferences({ soundEnabled: !soundEnabled })}
           language={language}
-          onChangeLanguage={setLanguage}
+          onChangeLanguage={(lang) => void handleUpdatePreferences({ language: lang })}
           onOpenModal={setModalTopic}
         />
 
@@ -52,18 +188,27 @@ export default function HomePage() {
 
           <TeamSelector
             selectedTeamId={selectedTeamId}
-            onSelectTeam={(team) => setSelectedTeamId(team.id)}
+            onSelectTeam={(team) => void handleSelectTeam(team)}
+            isSaving={isSavingTeam}
+            isLocked={Boolean(stats?.teamLockedForSeason)}
+            errorMessage={teamError}
           />
+
+          {prefError && (
+            <p role="alert" className="pt-2 text-xs font-medium text-[#AB422B]">
+              {prefError}
+            </p>
+          )}
 
           <MatchControls
             selectedCategory={selectedCategory}
-            onSelectCategory={setSelectedCategory}
+            onSelectCategory={(cat) => void handleUpdatePreferences({ category: cat })}
             selectedDifficulty={selectedDifficulty}
-            onSelectDifficulty={setSelectedDifficulty}
+            onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
             onOpenModal={setModalTopic}
           />
 
-          <YourStatsSection />
+          <YourStatsSection stats={stats} />
 
           <GlobalRankings selectedTeamId={selectedTeamId} />
         </main>

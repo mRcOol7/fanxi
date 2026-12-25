@@ -7,4 +7,94 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// Game models will be added in their respective development phases.
+model Team {
+  id           String   @id @default(uuid())
+  code         String   @unique
+  shortName    String
+  fullName     String
+  logoPath     String
+  primaryColor String
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  players     AnonymousPlayer[]
+  memberships TeamMembership[]
+}
+
+model AnonymousPlayer {
+  id                String   @id @default(uuid())
+  selectedTeamId    String?
+  rating            Int      @default(1200)
+  matchesPlayed     Int      @default(0)
+  wins              Int      @default(0)
+  losses            Int      @default(0)
+  draws             Int      @default(0)
+  questionsAnswered Int      @default(0)
+  questionsCorrect  Int      @default(0)
+  createdAt         DateTime @default(now())
+  lastActiveAt      DateTime @default(now())
+
+  selectedTeam   Team?              @relation(fields: [selectedTeamId], references: [id])
+  sessions       PlayerSession[]
+  memberships    TeamMembership[]
+  preferences    PlayerPreferences?
+  recoveryTokens RecoveryToken[]
+
+  @@index([selectedTeamId])
+}
+
+model PlayerSession {
+  id         String    @id @default(uuid())
+  playerId   String
+  tokenHash  String    @unique
+  expiresAt  DateTime
+  lastSeenAt DateTime  @default(now())
+  createdAt  DateTime  @default(now())
+  revokedAt  DateTime?
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+  @@index([expiresAt])
+}
+
+model TeamMembership {
+  id             String    @id @default(uuid())
+  playerId       String
+  teamId         String
+  seasonId       String
+  selectedAt     DateTime  @default(now())
+  rankedLockedAt DateTime?
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  team   Team            @relation(fields: [teamId], references: [id])
+
+  @@unique([playerId, seasonId])
+  @@index([teamId])
+}
+
+model PlayerPreferences {
+  id           String   @id @default(uuid())
+  playerId     String   @unique
+  category     String   @default("Mixed")
+  difficulty   String   @default("Standard")
+  soundEnabled Boolean  @default(true)
+  language     String   @default("en")
+  updatedAt    DateTime @updatedAt
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+}
+
+model RecoveryToken {
+  id        String    @id @default(uuid())
+  playerId  String
+  tokenHash String    @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId])
+}

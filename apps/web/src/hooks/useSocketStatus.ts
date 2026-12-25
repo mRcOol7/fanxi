@@ -8,11 +8,14 @@ import {
 } from "@fanxi/shared";
 import { createSocketClient } from "@/services/socket.service";
 
-export function useSocketStatus() {
+export function useSocketStatus(sessionReady: boolean) {
   const [status, setStatus] = useState<ConnectionState>(ConnectionState.CONNECTING);
   const [socketId, setSocketId] = useState<string | null>(null);
+  const [socketAuthenticated, setSocketAuthenticated] = useState<boolean>(false);
 
   useEffect(() => {
+    if (!sessionReady) return;
+
     const socket = createSocketClient();
 
     socket.on("connect", () => {
@@ -22,6 +25,7 @@ export function useSocketStatus() {
 
     socket.on(SOCKET_EVENTS.CONNECTION_ACK, (payload: ConnectionAckPayload) => {
       setSocketId(payload.socketId);
+      setSocketAuthenticated(payload.authenticated);
     });
 
     socket.on("disconnect", () => {
@@ -37,7 +41,7 @@ export function useSocketStatus() {
     return () => {
       socket.disconnect();
     };
-  }, []);
+  }, [sessionReady]);
 
-  return { status, socketId };
+  return { status, socketId, socketAuthenticated };
 }

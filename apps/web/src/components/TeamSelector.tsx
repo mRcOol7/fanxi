@@ -7,9 +7,18 @@ import { cn } from "@/utils/cn";
 interface TeamSelectorProps {
   selectedTeamId: TeamId | null;
   onSelectTeam: (team: IplTeam) => void;
+  isSaving?: boolean;
+  isLocked?: boolean;
+  errorMessage?: string | null;
 }
 
-export function TeamSelector({ selectedTeamId, onSelectTeam }: TeamSelectorProps) {
+export function TeamSelector({
+  selectedTeamId,
+  onSelectTeam,
+  isSaving = false,
+  isLocked = false,
+  errorMessage = null,
+}: TeamSelectorProps) {
   const selectedTeam = IPL_TEAMS.find((t) => t.id === selectedTeamId) ?? null;
 
   return (
@@ -21,15 +30,19 @@ export function TeamSelector({ selectedTeamId, onSelectTeam }: TeamSelectorProps
         >
           1. Select Your Team
         </h2>
+        {isSaving && <span className="text-[11px] text-[#65685F]">Saving...</span>}
       </div>
 
       <div className="grid grid-cols-5 gap-1 sm:gap-2">
         {IPL_TEAMS.map((team) => {
           const isSelected = team.id === selectedTeamId;
+          const isDisabled = isSaving || (isLocked && !isSelected);
+
           return (
             <button
               key={team.id}
               type="button"
+              disabled={isDisabled}
               onClick={() => onSelectTeam(team)}
               aria-pressed={isSelected}
               title={team.fullName}
@@ -38,6 +51,7 @@ export function TeamSelector({ selectedTeamId, onSelectTeam }: TeamSelectorProps
                 isSelected
                   ? "border-b-[#185440] bg-[#FCFAF4] text-[#185440]"
                   : "border-b-transparent bg-transparent text-[#20251F] hover:bg-[#FCFAF4]/70",
+                isDisabled && !isSelected ? "opacity-50 cursor-not-allowed" : "",
               )}
             >
               <TeamLogo team={team} size="lg" fallbackMode="none" />
@@ -47,16 +61,25 @@ export function TeamSelector({ selectedTeamId, onSelectTeam }: TeamSelectorProps
         })}
       </div>
 
-      <p className="mt-2.5 text-xs text-[#65685F]">
-        {selectedTeam ? (
-          <>
-            Representing:{" "}
-            <span className="font-medium text-[#185440]">{selectedTeam.fullName}</span>
-          </>
-        ) : (
-          "Select an IPL franchise above."
+      <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2">
+        <p className="text-xs text-[#65685F]">
+          {selectedTeam ? (
+            <>
+              Representing:{" "}
+              <span className="font-medium text-[#185440]">{selectedTeam.fullName}</span>
+              {isLocked ? " (Locked for season)" : ""}
+            </>
+          ) : (
+            "Select an IPL franchise above."
+          )}
+        </p>
+
+        {errorMessage && (
+          <p role="alert" className="text-xs font-medium text-[#AB422B]">
+            {errorMessage}
+          </p>
         )}
-      </p>
+      </div>
     </section>
   );
 }
