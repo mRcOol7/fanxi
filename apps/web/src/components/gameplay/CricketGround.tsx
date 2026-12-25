@@ -30,6 +30,7 @@ interface CricketGroundProps {
   triggerKey: number;
   playbackSpeed?: PlaybackSpeed;
   debugAnchors?: boolean;
+  onContactOrImpact?: () => void;
 }
 
 type BowlerAnimState = "idle" | "runup" | "delivery";
@@ -91,11 +92,15 @@ export function CricketGround({
   triggerKey,
   playbackSpeed = 1,
   debugAnchors = false,
+  onContactOrImpact,
 }: CricketGroundProps) {
   const [render, setRender] = useState<TimelineRenderState>(INITIAL_RENDER_STATE);
   const rafRef = useRef<number>(0);
   const speedRef = useRef<PlaybackSpeed>(playbackSpeed);
   speedRef.current = playbackSpeed;
+  const contactFiredRef = useRef(false);
+  const onContactRef = useRef(onContactOrImpact);
+  onContactRef.current = onContactOrImpact;
 
   useEffect(() => {
     preloadGameplayAssets();
@@ -103,6 +108,7 @@ export function CricketGround({
 
   useEffect(() => {
     cancelAnimationFrame(rafRef.current);
+    contactFiredRef.current = false;
 
     if (preset === "idle") {
       setRender(INITIAL_RENDER_STATE);
@@ -232,6 +238,10 @@ export function CricketGround({
         }
         ballScale = 0.9 + 0.1 * u;
       } else if (t >= T_BAT_CONTACT) {
+        if (!contactFiredRef.current && (isWicket ? t >= wicketImpactTime : true)) {
+          contactFiredRef.current = true;
+          onContactRef.current?.();
+        }
         if (isWicket) {
           if (t < wicketImpactTime) {
             ballVisible = true;

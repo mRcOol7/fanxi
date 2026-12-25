@@ -1,9 +1,11 @@
 "use client";
 
+import type { PreviewRole } from "@/features/gameplay/previewFixtures";
 import type { PublicStrategy } from "@/utils/calculators";
 import { cn } from "@/utils/cn";
 
 interface StrategySelectorProps {
+  role: PreviewRole;
   selectedStrategy: PublicStrategy;
   defensiveLeft: number;
   timerSeconds: number;
@@ -19,6 +21,7 @@ const STRATEGIES: Array<{ id: PublicStrategy; label: string }> = [
 ];
 
 export function StrategySelector({
+  role,
   selectedStrategy,
   defensiveLeft,
   timerSeconds,
@@ -26,6 +29,28 @@ export function StrategySelector({
   disabled,
   onSelectStrategy,
 }: StrategySelectorProps) {
+  if (role === "bowling") {
+    return (
+      <section
+        aria-label="Opponent Strategy"
+        className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2.5 sm:px-4"
+      >
+        <div className="flex items-center justify-between gap-2 text-xs">
+          <span className="text-[#65685F]">
+            {showTimer
+              ? "Opponent is choosing a batting strategy."
+              : "Opponent strategy locked."}
+          </span>
+          {showTimer && (
+            <span className="font-semibold text-[#185440] tabular-nums">
+              {timerSeconds}s
+            </span>
+          )}
+        </div>
+      </section>
+    );
+  }
+
   return (
     <section
       aria-label="Batting Strategy"
@@ -40,7 +65,12 @@ export function StrategySelector({
           {showTimer && (
             <>
               {" "}
-              · <strong className="text-[#185440]">{timerSeconds}s</strong>
+              ·{" "}
+              <strong
+                className={timerSeconds <= 1 ? "text-[#AB422B]" : "text-[#185440]"}
+              >
+                {timerSeconds}s
+              </strong>
             </>
           )}
         </span>

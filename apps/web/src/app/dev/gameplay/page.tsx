@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { AnimatePresence, motion } from "motion/react";
 import { APP_NAME } from "@fanxi/shared";
 import {
   CoinTossOverlay,
@@ -22,10 +23,17 @@ import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
 import {
   PREVIEW_BASE_STATE,
+  PREVIEW_DEMO_QUESTIONS,
   type GameplayPreviewState,
   type PreviewPhase,
   type PreviewRole,
+  type SimulatedOpponentOutcome,
 } from "@/features/gameplay/previewFixtures";
+import {
+  calculatePublicDeliveryOutcome,
+  type PublicStrategy,
+  type ScoringPreview,
+} from "@/utils/calculators";
 import { cn } from "@/utils/cn";
 
 type FlowScreen =
@@ -68,13 +76,6 @@ const AUTO_SEQUENCE_ORDER: readonly FlowScreen[] = [
   "super_over",
 ];
 
-const PHASE_CONTROLS: Array<{ id: PreviewPhase; label: string }> = [
-  { id: "strategy_selection", label: "Strategy selection" },
-  { id: "question_active", label: "Question active" },
-  { id: "answer_locked", label: "Answer locked" },
-  { id: "delivery_result", label: "Delivery result" },
-];
-
 const ANIMATION_CONTROLS: Array<{ id: GroundAnimationPreset; label: string }> = [
   { id: "idle", label: "Idle" },
   { id: "defensive", label: "Defensive" },
@@ -90,12 +91,18 @@ const ANIMATION_CONTROLS: Array<{ id: GroundAnimationPreset; label: string }> = 
   { id: "wicket", label: "Wicket" },
 ];
 
+function mapOutcomeToPreset(outcome: ScoringPreview): GroundAnimationPreset {
+  if (outcome.isWicket) return "wicket";
+  if (outcome.runs === 6) return "six";
+  if (outcome.runs === 4) return "four";
+  if (outcome.runs === 3) return "triple";
+  if (outcome.runs === 2) return "double";
+  if (outcome.runs === 1) return "single";
+  return "dot";
+}
+
 export default function DevGameplayPreviewPage() {
-  const [state, setState] = useState<GameplayPreviewState>({
-    ...PREVIEW_BASE_STATE,
-    userTeamId: "rcb",
-    opponentTeamId: "csk",
-  });
+  const [state, setState] = useState<GameplayPreviewState>(PREVIEW_BASE_STATE);
   const [flowScreen, setFlowScreen] = useState<FlowScreen>("active_delivery");
   const [autoSequence, setAutoSequence] = useState(false);
   const [coinSide, setCoinSide] = useState<CoinSide>("heads");
@@ -106,9 +113,29 @@ export default function DevGameplayPreviewPage() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [debugAnchors, setDebugAnchors] = useState(false);
 
+  const pendingSettlementRef = useRef<{
+    outcome: ScoringPreview;
+    settled: boolean;
+  } | null>(null);
+  const opponentDelayRef = useRef<number>(0);
+
+  const currentQuestion =
+    PREVIEW_DEMO_QUESTIONS[state.questionIndex % PREVIEW_DEMO_QUESTIONS.length]!;
+  const maxQuestionSeconds = state.isSuperOver
+    ? 8
+    : state.difficultyMode === "Advanced"
+      ? 15
+      : 10;
+
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(opponentDelayRef.current);
+    };
+  }, []);
+
+  // Auto sequence cycling for match transitions
   useEffect(() => {
     if (!autoSequence) return;
-
     const timer = window.setInterval(() => {
       setFlowScreen((current) => {
         const idx = AUTO_SEQUENCE_ORDER.indexOf(current);
@@ -119,81 +146,246 @@ export default function DevGameplayPreviewPage() {
         return next;
       });
     }, 2400);
-
     return () => window.clearInterval(timer);
   }, [autoSequence]);
+
+  const startQuestionPhase = useCallback(
+    (lockedStrategy: PublicStrategy, deductDefensive: boolean) => {
+      setState((prev) => ({
+        ...prev,
+        selectedStrategy: lockedStrategy,
+        defensiveLeft: deductDefensive
+          ? Math.max(0, prev.defensiveLeft - 1)
+          : prev.defensiveLeft,
+        phase: "question_active",
+        answerStatus: "thinking",
+        questionTimerSeconds: prev.isSuperOver
+          ? 8
+          : prev.difficultyMode === "Advanced"
+            ? 15
+            : 10,
+        lockedOptionIndex: null,
+        opponentAnswered: false,
+      }));
+    },
+    [],
+  );
+
+  // Strategy countdown (3s -> defaults to Balanced)
+  useEffect(() => {
+    if (flowScreen !== "active_delivery" || state.phase !== "strategy_selection") {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setState((prev) => {
+        if (prev.phase !== "strategy_selection") return prev;
+        if (prev.strategyTimerSeconds <= 1) {
+          return {
+            ...prev,
+            selectedStrategy: "balanced",
+            strategyTimerSeconds: 0,
+            phase: "question_active",
+            answerStatus: "thinking",
+            questionTimerSeconds: prev.isSuperOver
+              ? 8
+              : prev.difficultyMode === "Advanced"
+                ? 15
+                : 10,
+            lockedOptionIndex: null,
+            opponentAnswered: false,
+          };
+        }
+        return { ...prev, strategyTimerSeconds: prev.strategyTimerSeconds - 1 };
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [flowScreen, state.phase]);
+
+  const finalizeDelivery = useCallback(
+    (
+      userCorrect: boolean,
+      opponentCorrect: boolean,
+      strategy: PublicStrategy,
+      role: PreviewRole,
+      timedOut: boolean,
+    ) => {
+      const batterCorrect = role === "batting" ? userCorrect : opponentCorrect;
+      const bowlerCorrect = role === "batting" ? opponentCorrect : userCorrect;
+      const outcome = calculatePublicDeliveryOutcome(
+        batterCorrect,
+        bowlerCorrect,
+        strategy,
+      );
+
+      pendingSettlementRef.current = { outcome, settled: false };
+      setState((prev) => ({
+        ...prev,
+        phase: "delivery_result",
+        answerStatus: timedOut ? "timeout" : "both_answered",
+        opponentAnswered: prev.opponentOutcome !== "timeout",
+        resultLabel: outcome.label,
+        resultSummary: outcome.explanation,
+      }));
+
+      setAnimPreset(mapOutcomeToPreset(outcome));
+      setAnimTrigger((k) => k + 1);
+    },
+    [],
+  );
+
+  // Question countdown (10s / 15s / 8s; timeout counts as incorrect)
+  useEffect(() => {
+    if (flowScreen !== "active_delivery" || state.phase !== "question_active") {
+      return;
+    }
+
+    const interval = window.setInterval(() => {
+      setState((prev) => {
+        if (prev.phase !== "question_active") return prev;
+        if (prev.questionTimerSeconds <= 1) {
+          const oppCorrect = prev.opponentOutcome === "correct";
+          const batterCorrect = prev.role === "batting" ? false : oppCorrect;
+          const bowlerCorrect = prev.role === "batting" ? oppCorrect : false;
+          const outcome = calculatePublicDeliveryOutcome(
+            batterCorrect,
+            bowlerCorrect,
+            prev.selectedStrategy,
+          );
+          pendingSettlementRef.current = { outcome, settled: false };
+          setAnimPreset(mapOutcomeToPreset(outcome));
+          setAnimTrigger((k) => k + 1);
+          return {
+            ...prev,
+            questionTimerSeconds: 0,
+            phase: "delivery_result",
+            answerStatus: "timeout",
+            opponentAnswered: prev.opponentOutcome !== "timeout",
+            resultLabel: outcome.label,
+            resultSummary: outcome.explanation,
+          };
+        }
+        return { ...prev, questionTimerSeconds: prev.questionTimerSeconds - 1 };
+      });
+    }, 1000);
+
+    return () => window.clearInterval(interval);
+  }, [flowScreen, state.phase]);
+
+  const handleSelectOption = (idx: number) => {
+    if (state.phase !== "question_active" || state.lockedOptionIndex !== null) {
+      return;
+    }
+    const userCorrect = idx === currentQuestion.correctIndex;
+    const oppCorrect = state.opponentOutcome === "correct";
+
+    setState((prev) => ({
+      ...prev,
+      phase: "answer_locked",
+      answerStatus: "waiting_for_opponent",
+      lockedOptionIndex: idx,
+    }));
+
+    window.clearTimeout(opponentDelayRef.current);
+    opponentDelayRef.current = window.setTimeout(() => {
+      finalizeDelivery(
+        userCorrect,
+        oppCorrect,
+        state.selectedStrategy,
+        state.role,
+        false,
+      );
+    }, 650);
+  };
+
+  const handleContactOrImpact = useCallback(() => {
+    const pending = pendingSettlementRef.current;
+    if (!pending || pending.settled) return;
+    pending.settled = true;
+
+    const { outcome } = pending;
+    setState((prev) => {
+      const nextBalls = Math.min(6, prev.ballsBowled + 1);
+      const nextDeliveries = prev.deliveries.map((d, i) =>
+        i === prev.ballsBowled
+          ? { ...d, label: outcome.isWicket ? "W" : String(outcome.runs) }
+          : d,
+      );
+      return {
+        ...prev,
+        runs: prev.runs + outcome.runs,
+        wickets: prev.wickets + (outcome.isWicket ? 1 : 0),
+        ballsBowled: nextBalls,
+        deliveries: nextDeliveries,
+        answerStatus: "answer_revealed",
+      };
+    });
+  }, []);
+
+  const playNextDelivery = () => {
+    window.clearTimeout(opponentDelayRef.current);
+    pendingSettlementRef.current = null;
+    setFlowScreen("active_delivery");
+    setAnimPreset("idle");
+    setState((prev) => {
+      const shouldResetOver = prev.ballsBowled >= 6 || prev.wickets >= 2;
+      return {
+        ...prev,
+        runs: shouldResetOver ? 0 : prev.runs,
+        wickets: shouldResetOver ? 0 : prev.wickets,
+        ballsBowled: shouldResetOver ? 0 : prev.ballsBowled,
+        defensiveLeft: shouldResetOver
+          ? prev.isSuperOver
+            ? 1
+            : 2
+          : prev.defensiveLeft,
+        deliveries: shouldResetOver ? PREVIEW_BASE_STATE.deliveries : prev.deliveries,
+        phase: "strategy_selection",
+        answerStatus: "thinking",
+        strategyTimerSeconds: 3,
+        questionIndex: (prev.questionIndex + 1) % PREVIEW_DEMO_QUESTIONS.length,
+        lockedOptionIndex: null,
+        opponentAnswered: false,
+      };
+    });
+  };
+
+  const resetPreview = () => {
+    window.clearTimeout(opponentDelayRef.current);
+    pendingSettlementRef.current = null;
+    setAutoSequence(false);
+    setFlowScreen("active_delivery");
+    setAnimPreset("idle");
+    setState(PREVIEW_BASE_STATE);
+  };
 
   const selectFlowScreen = (screen: FlowScreen) => {
     setAutoSequence(false);
     setFlowScreen(screen);
     setAnimTrigger((k) => k + 1);
 
-    if (screen === "target_chase") {
+    if (screen === "super_over") {
       setState((prev) => ({
         ...prev,
+        isSuperOver: true,
+        defensiveLeft: 1,
+        questionTimerSeconds: 8,
+      }));
+    } else if (screen === "target_chase") {
+      setState((prev) => ({
+        ...prev,
+        isSuperOver: false,
         isChasing: true,
         target: 19,
         runs: 14,
       }));
-    } else if (screen === "first_innings") {
-      setState((prev) => ({
-        ...prev,
-        isChasing: false,
-        target: null,
-        runs: 0,
-        wickets: 0,
-        ballsBowled: 0,
-      }));
     }
-  };
-
-  const replayCurrentScreen = () => {
-    if (autoSequence) {
-      setFlowScreen(AUTO_SEQUENCE_ORDER[0]!);
-    }
-    setAnimTrigger((k) => k + 1);
-  };
-
-  const setRole = (role: PreviewRole) => {
-    setState((prev) => ({ ...prev, role }));
-  };
-
-  const toggleChasing = (isChasing: boolean) => {
-    setState((prev) => ({
-      ...prev,
-      isChasing,
-      target: isChasing ? 19 : null,
-      runs: isChasing ? 14 : 12,
-    }));
-  };
-
-  const setPhase = (phase: PreviewPhase) => {
-    setFlowScreen("active_delivery");
-    setState((prev) => ({
-      ...prev,
-      phase,
-      lockedOptionIndex:
-        phase === "answer_locked" || phase === "delivery_result" ? 0 : null,
-      opponentAnswered:
-        phase === "answer_locked" || phase === "delivery_result",
-      questionTimerSeconds: phase === "delivery_result" ? 0 : 7,
-    }));
-    if (phase === "delivery_result") {
-      setAnimPreset("four");
-      setAnimTrigger((k) => k + 1);
-    }
-  };
-
-  const triggerAnimation = (preset: GroundAnimationPreset) => {
-    setFlowScreen("active_delivery");
-    setAnimPreset(preset);
-    setAnimTrigger((k) => k + 1);
   };
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
       <div className="mx-auto max-w-[720px] px-3 py-3 sm:px-6 sm:py-5 space-y-3">
-        {/* Compact Dev Preview Header */}
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D6D2C5] pb-2.5 text-xs">
           <div className="flex items-center gap-2.5">
             <Link
@@ -207,117 +399,148 @@ export default function DevGameplayPreviewPage() {
               Dev Preview
             </span>
           </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={playNextDelivery}
+              className="bg-[#185440] px-3 py-1 text-xs font-medium text-[#FCFAF4] hover:opacity-95"
+            >
+              Play Delivery
+            </button>
+            <button
+              type="button"
+              onClick={resetPreview}
+              className="border border-[#D6D2C5] bg-[#FCFAF4] px-2.5 py-1 text-xs font-medium text-[#20251F] hover:border-[#20251F]"
+            >
+              Reset
+            </button>
+          </div>
         </header>
 
-        {/* Flow Views */}
-        {flowScreen === "opponent_found" && (
-          <MatchIntroCard
-            userTeamId={state.userTeamId}
-            opponentTeamId={state.opponentTeamId}
-            category="Mixed"
-            difficulty="Standard"
-            countdownSeconds={3}
-          />
-        )}
-
-        {(flowScreen === "toss_selection" ||
-          flowScreen === "coin_spin" ||
-          flowScreen === "toss_won" ||
-          flowScreen === "toss_lost" ||
-          flowScreen === "bat_bowl_selection") && (
-          <CoinTossOverlay
-            phase={flowScreen}
-            selectedSide={coinSide}
-            revealedSide={flowScreen === "toss_lost" ? (coinSide === "heads" ? "tails" : "heads") : coinSide}
-            selectionTimerSeconds={5}
-            decisionTimerSeconds={10}
-            selectedBatBowl={batBowlChoice}
-            triggerKey={animTrigger}
-            onSelectSide={setCoinSide}
-            onSelectBatBowl={setBatBowlChoice}
-          />
-        )}
-
-        {(flowScreen === "first_innings" ||
-          flowScreen === "innings_break" ||
-          flowScreen === "target_chase" ||
-          flowScreen === "super_over") && (
-          <InningsTransitionCard
-            kind={flowScreen}
-            battingTeamId={
-              flowScreen === "target_chase"
-                ? state.opponentTeamId
-                : state.userTeamId
-            }
-            bowlingTeamId={
-              flowScreen === "target_chase"
-                ? state.userTeamId
-                : state.opponentTeamId
-            }
-            firstInningsRuns={18}
-            firstInningsWickets={1}
-            firstInningsOvers="1.0"
-            fours={2}
-            sixes={1}
-            target={19}
-            countdownSeconds={5}
-          />
-        )}
-
-        {flowScreen === "active_delivery" && (
-          <>
-            <ScoreboardBar
-              userTeamId={state.userTeamId}
-              opponentTeamId={state.opponentTeamId}
-              role={state.role}
-              runs={state.runs}
-              wickets={state.wickets}
-              ballsBowled={state.ballsBowled}
-              target={state.target}
-            />
-
-            <CricketGround
-              preset={animPreset}
-              triggerKey={animTrigger}
-              playbackSpeed={playbackSpeed}
-              debugAnchors={debugAnchors}
-            />
-
-            <DeliveryHistory deliveries={state.deliveries} />
-
-            {state.role === "batting" && (
-              <StrategySelector
-                selectedStrategy={state.selectedStrategy}
-                defensiveLeft={state.defensiveLeft}
-                timerSeconds={state.strategyTimerSeconds}
-                showTimer={state.phase === "strategy_selection"}
-                disabled={state.phase !== "strategy_selection"}
-                onSelectStrategy={(selectedStrategy) =>
-                  setState((prev) => ({ ...prev, selectedStrategy }))
-                }
+        <AnimatePresence mode="wait">
+          <motion.div
+            key={flowScreen}
+            initial={{ opacity: 0, y: 4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -4 }}
+            transition={{ duration: 0.18 }}
+            className="space-y-3"
+          >
+            {flowScreen === "opponent_found" && (
+              <MatchIntroCard
+                userTeamId={state.userTeamId}
+                opponentTeamId={state.opponentTeamId}
+                category="Mixed"
+                difficulty={state.difficultyMode}
+                countdownSeconds={3}
               />
             )}
 
-            <QuestionCard
-              category={state.category}
-              countdownSeconds={state.questionTimerSeconds}
-              showTimer={state.phase === "question_active"}
-              questionText={state.questionText}
-              options={state.options}
-              phase={state.phase}
-              lockedOptionIndex={state.lockedOptionIndex}
-              opponentAnswered={state.opponentAnswered}
-              resultSummary={state.resultSummary}
-              onSelectOption={(idx) =>
-                setState((prev) => ({
-                  ...prev,
-                  phase: "answer_locked",
-                  lockedOptionIndex: idx,
-                }))
-              }
-            />
-          </>
-        )}
+            {(flowScreen === "toss_selection" ||
+              flowScreen === "coin_spin" ||
+              flowScreen === "toss_won" ||
+              flowScreen === "toss_lost" ||
+              flowScreen === "bat_bowl_selection") && (
+              <CoinTossOverlay
+                phase={flowScreen}
+                selectedSide={coinSide}
+                revealedSide={
+                  flowScreen === "toss_lost"
+                    ? coinSide === "heads"
+                      ? "tails"
+                      : "heads"
+                    : coinSide
+                }
+                selectionTimerSeconds={5}
+                decisionTimerSeconds={10}
+                selectedBatBowl={batBowlChoice}
+                triggerKey={animTrigger}
+                onSelectSide={setCoinSide}
+                onSelectBatBowl={setBatBowlChoice}
+              />
+            )}
+
+            {(flowScreen === "first_innings" ||
+              flowScreen === "innings_break" ||
+              flowScreen === "target_chase" ||
+              flowScreen === "super_over") && (
+              <InningsTransitionCard
+                kind={flowScreen}
+                battingTeamId={
+                  flowScreen === "target_chase" || flowScreen === "super_over"
+                    ? state.opponentTeamId
+                    : state.userTeamId
+                }
+                bowlingTeamId={
+                  flowScreen === "target_chase" || flowScreen === "super_over"
+                    ? state.userTeamId
+                    : state.opponentTeamId
+                }
+                firstInningsRuns={18}
+                firstInningsWickets={1}
+                firstInningsOvers="1.0"
+                fours={2}
+                sixes={1}
+                target={19}
+                countdownSeconds={5}
+              />
+            )}
+
+            {flowScreen === "active_delivery" && (
+              <>
+                <ScoreboardBar
+                  userTeamId={state.userTeamId}
+                  opponentTeamId={state.opponentTeamId}
+                  role={state.role}
+                  runs={state.runs}
+                  wickets={state.wickets}
+                  ballsBowled={state.ballsBowled}
+                  target={state.target}
+                />
+
+                <CricketGround
+                  preset={animPreset}
+                  triggerKey={animTrigger}
+                  playbackSpeed={playbackSpeed}
+                  debugAnchors={debugAnchors}
+                  onContactOrImpact={handleContactOrImpact}
+                />
+
+                <DeliveryHistory deliveries={state.deliveries} />
+
+                <StrategySelector
+                  role={state.role}
+                  selectedStrategy={state.selectedStrategy}
+                  defensiveLeft={state.defensiveLeft}
+                  timerSeconds={state.strategyTimerSeconds}
+                  showTimer={state.phase === "strategy_selection"}
+                  disabled={state.phase !== "strategy_selection"}
+                  onSelectStrategy={(strategy) =>
+                    startQuestionPhase(strategy, strategy === "defensive")
+                  }
+                />
+
+                <QuestionCard
+                  category={currentQuestion.category}
+                  countdownSeconds={state.questionTimerSeconds}
+                  maxCountdownSeconds={maxQuestionSeconds}
+                  showTimer={state.phase === "question_active"}
+                  questionText={currentQuestion.questionText}
+                  options={currentQuestion.options}
+                  correctIndex={currentQuestion.correctIndex}
+                  explanation={currentQuestion.explanation}
+                  phase={state.phase}
+                  answerStatus={state.answerStatus}
+                  lockedOptionIndex={state.lockedOptionIndex}
+                  opponentAnswered={state.opponentAnswered}
+                  resultSummary={state.resultSummary}
+                  onSelectOption={handleSelectOption}
+                />
+              </>
+            )}
+          </motion.div>
+        </AnimatePresence>
 
         {/* Dev-Only Preview Controls */}
         <section
@@ -328,27 +551,18 @@ export default function DevGameplayPreviewPage() {
             <span className="font-semibold uppercase tracking-wider text-[#65685F]">
               Match Flow States
             </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setAutoSequence((prev) => !prev)}
-                className={cn(
-                  "border px-2.5 py-0.5 font-medium",
-                  autoSequence
-                    ? "border-[#185440] bg-[#185440] text-[#FCFAF4]"
-                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
-                )}
-              >
-                Auto Sequence: {autoSequence ? "On" : "Off"}
-              </button>
-              <button
-                type="button"
-                onClick={replayCurrentScreen}
-                className="border border-[#185440] bg-[#F5F2E9] px-2.5 py-0.5 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
-              >
-                Replay
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => setAutoSequence((prev) => !prev)}
+              className={cn(
+                "border px-2.5 py-0.5 font-medium",
+                autoSequence
+                  ? "border-[#185440] bg-[#185440] text-[#FCFAF4]"
+                  : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
+              )}
+            >
+              Auto Sequence: {autoSequence ? "On" : "Off"}
+            </button>
           </div>
 
           <div className="flex flex-wrap gap-1.5">
@@ -371,13 +585,13 @@ export default function DevGameplayPreviewPage() {
 
           <div className="flex flex-wrap items-center gap-1.5 border-t border-[#D6D2C5]/70 pt-2">
             <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
-              Mode:
+              Role:
             </span>
             {(["batting", "bowling"] as PreviewRole[]).map((role) => (
               <button
                 key={role}
                 type="button"
-                onClick={() => setRole(role)}
+                onClick={() => setState((prev) => ({ ...prev, role }))}
                 className={cn(
                   "border px-2 py-0.5 capitalize",
                   state.role === role
@@ -389,55 +603,62 @@ export default function DevGameplayPreviewPage() {
               </button>
             ))}
 
+            <span className="font-semibold uppercase tracking-wider text-[#65685F] ml-2 mr-1">
+              Opp:
+            </span>
+            {(["correct", "wrong", "timeout"] as SimulatedOpponentOutcome[]).map(
+              (opp) => (
+                <button
+                  key={opp}
+                  type="button"
+                  onClick={() =>
+                    setState((prev) => ({ ...prev, opponentOutcome: opp }))
+                  }
+                  className={cn(
+                    "border px-2 py-0.5 capitalize",
+                    state.opponentOutcome === opp
+                      ? "border-[#20251F] bg-[#20251F] text-[#FCFAF4]"
+                      : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
+                  )}
+                >
+                  {opp}
+                </button>
+              ),
+            )}
+
             <button
               type="button"
-              onClick={() => toggleChasing(!state.isChasing)}
-              className={cn(
-                "border px-2 py-0.5",
-                state.isChasing
-                  ? "border-[#185440] bg-[#185440] text-[#FCFAF4]"
-                  : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
-              )}
+              onClick={() =>
+                setState((prev) => ({
+                  ...prev,
+                  difficultyMode:
+                    prev.difficultyMode === "Standard" ? "Advanced" : "Standard",
+                }))
+              }
+              className="ml-auto border border-[#D6D2C5] bg-[#F5F2E9] px-2 py-0.5 text-[#20251F]"
             >
-              Chasing: {state.isChasing ? "On" : "Off"}
+              Timer: {state.isSuperOver ? "8s (SO)" : state.difficultyMode}
             </button>
           </div>
 
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
-              Phase:
-            </span>
-            {PHASE_CONTROLS.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => setPhase(p.id)}
-                className={cn(
-                  "border px-2 py-0.5",
-                  state.phase === p.id && flowScreen === "active_delivery"
-                    ? "border-[#20251F] bg-[#20251F] text-[#FCFAF4]"
-                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
-                )}
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="flex flex-wrap items-center gap-1.5">
-            <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
-              Animation:
+              Anim:
             </span>
             {ANIMATION_CONTROLS.map((anim) => (
               <button
                 key={anim.id}
                 type="button"
-                onClick={() => triggerAnimation(anim.id)}
+                onClick={() => {
+                  setFlowScreen("active_delivery");
+                  setAnimPreset(anim.id);
+                  setAnimTrigger((k) => k + 1);
+                }}
                 className={cn(
                   "border px-2 py-0.5",
                   animPreset === anim.id && flowScreen === "active_delivery"
                     ? "border-[#185440] bg-[#185440] text-[#FCFAF4]"
-                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F] hover:border-[#185440]",
+                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
                 )}
               >
                 {anim.label}

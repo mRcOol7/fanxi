@@ -101,7 +101,8 @@ export function InningsTransitionCard({
             </span>
           </div>
           <div className="text-xs text-[#65685F]">
-            {fours} Fours · {sixes} Sixes
+            {fours} {fours === 1 ? "Four" : "Fours"} · {sixes}{" "}
+            {sixes === 1 ? "Six" : "Sixes"}
           </div>
           <div className="pt-1 text-sm font-semibold text-[#185440]">
             Target: {target} runs
