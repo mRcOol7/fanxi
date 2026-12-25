@@ -250,6 +250,15 @@ export default function FriendRoomPage({
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
           <Link
             href="/"
+            onClick={(e) => {
+              if (!isEnded && room?.viewerRole === "host") {
+                e.preventDefault();
+                handleCancelRoom();
+              } else if (!isEnded && room?.viewerRole === "guest") {
+                e.preventDefault();
+                handleLeaveRoom();
+              }
+            }}
             className="inline-flex items-center gap-1.5 font-medium text-[#20251F] hover:text-[#185440]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />

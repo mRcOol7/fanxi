@@ -150,10 +150,21 @@ async function assertPlayerFreeForFriendRoom(playerId: string): Promise<void> {
       existingRoom.status !== "EXPIRED" &&
       Date.now() < existingRoom.expiresAtMs
     ) {
-      throw new AppError(
-        `You already have an active friend room (${existingFriendCode}).`,
-        409,
-      );
+      if (
+        existingRoom.status === "WAITING_FOR_FRIEND" &&
+        existingRoom.host.playerId === playerId
+      ) {
+        existingRoom.status = "CANCELLED";
+        existingRoom.cancellationReason =
+          "Host left to create or join another room.";
+        await saveFriendRoom(existingRoom);
+        await releaseRoomPlayers(existingRoom);
+      } else {
+        throw new AppError(
+          `You already have an active friend room (${existingFriendCode}).`,
+          409,
+        );
+      }
     }
     await redis.del(friendPlayerKey(playerId));
   }
