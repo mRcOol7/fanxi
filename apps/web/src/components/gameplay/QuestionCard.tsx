@@ -6,6 +6,7 @@ import { cn } from "@/utils/cn";
 interface QuestionCardProps {
   category: string;
   countdownSeconds: number;
+  showTimer: boolean;
   questionText: string;
   options: readonly string[];
   phase: PreviewPhase;
@@ -18,6 +19,7 @@ interface QuestionCardProps {
 export function QuestionCard({
   category,
   countdownSeconds,
+  showTimer,
   questionText,
   options,
   phase,
@@ -47,9 +49,11 @@ export function QuestionCard({
               {opponentAnswered ? "Answered" : "Thinking"}
             </strong>
           </span>
-          <span className="border border-[#D6D2C5] bg-[#F5F2E9] px-2 py-0.5 text-xs font-semibold text-[#20251F]">
-            {countdownSeconds}s
-          </span>
+          {showTimer && (
+            <span className="border border-[#D6D2C5] bg-[#F5F2E9] px-2 py-0.5 text-xs font-semibold text-[#20251F]">
+              {countdownSeconds}s
+            </span>
+          )}
         </div>
       </div>
 

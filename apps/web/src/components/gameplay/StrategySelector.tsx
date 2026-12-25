@@ -7,6 +7,7 @@ interface StrategySelectorProps {
   selectedStrategy: PublicStrategy;
   defensiveLeft: number;
   timerSeconds: number;
+  showTimer: boolean;
   disabled: boolean;
   onSelectStrategy: (strategy: PublicStrategy) => void;
 }
@@ -21,6 +22,7 @@ export function StrategySelector({
   selectedStrategy,
   defensiveLeft,
   timerSeconds,
+  showTimer,
   disabled,
   onSelectStrategy,
 }: StrategySelectorProps) {
@@ -34,8 +36,13 @@ export function StrategySelector({
           Batting Strategy
         </span>
         <span className="text-[#65685F] tabular-nums">
-          Defensive left: <strong className="text-[#20251F]">{defensiveLeft}</strong> ·{" "}
-          <strong className="text-[#185440]">{timerSeconds}s</strong>
+          Defensive left: <strong className="text-[#20251F]">{defensiveLeft}</strong>
+          {showTimer && (
+            <>
+              {" "}
+              · <strong className="text-[#185440]">{timerSeconds}s</strong>
+            </>
+          )}
         </span>
       </div>
 
