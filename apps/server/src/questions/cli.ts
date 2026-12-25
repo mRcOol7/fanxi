@@ -5,6 +5,7 @@ import { importCricsheetDirectory } from "./cricsheet.importer";
 import { importQuestionsFromFile } from "./file.importer";
 import { generateMathBatch } from "./math.generator";
 import { importFromOpenTdb } from "./opentdb.importer";
+import { generateReasoningBatch } from "./reasoning.generator";
 import { getQuestionBankStats } from "./stats";
 import { recordImportBatch, saveQuestionCandidate } from "./store";
 
@@ -38,6 +39,28 @@ async function runSeed(): Promise<void> {
   });
   console.log(
     `Math generator: imported=${imported}, duplicate=${duplicate}, rejected=${rejected}`,
+  );
+
+  // 3. Seed deterministic reasoning generator batch (25 per difficulty = 75 total)
+  const reasoningCandidates = generateReasoningBatch(25, 505101);
+  let rImported = 0;
+  let rDuplicate = 0;
+  let rRejected = 0;
+  for (const candidate of reasoningCandidates) {
+    const res = await saveQuestionCandidate(candidate, categoriesByName, sourcesByKey);
+    if (res.outcome === "imported") rImported += 1;
+    else if (res.outcome === "duplicate") rDuplicate += 1;
+    else rRejected += 1;
+  }
+  await recordImportBatch(sourcesByKey.get("original")!, {
+    batchKey: "reasoning:seed:v1",
+    imported: rImported,
+    duplicate: rDuplicate,
+    rejected: rRejected,
+    status: "completed",
+  });
+  console.log(
+    `Reasoning generator: imported=${rImported}, duplicate=${rDuplicate}, rejected=${rRejected}`,
   );
 }
 
