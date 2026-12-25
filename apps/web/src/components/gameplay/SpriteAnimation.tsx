@@ -9,6 +9,8 @@ export interface SpriteAnimationProps {
   frameDurationMs: number;
   loop?: boolean;
   paused?: boolean;
+  speedMultiplier?: number;
+  controlledFrame?: number;
   resetKey?: string | number;
   frameOffsets?: readonly [number, number][];
   onFrameChange?: (frameIndex: number) => void;
@@ -23,6 +25,8 @@ export function SpriteAnimation({
   frameDurationMs,
   loop = false,
   paused = false,
+  speedMultiplier = 1,
+  controlledFrame,
   resetKey = 0,
   frameOffsets,
   onFrameChange,
@@ -30,7 +34,7 @@ export function SpriteAnimation({
   ariaLabel,
   className,
 }: SpriteAnimationProps) {
-  const [frameIndex, setFrameIndex] = useState(0);
+  const [internalFrame, setInternalFrame] = useState(0);
   const completedRef = useRef(false);
   const onFrameRef = useRef(onFrameChange);
   const onCompleteRef = useRef(onComplete);
@@ -38,14 +42,17 @@ export function SpriteAnimation({
   onFrameRef.current = onFrameChange;
   onCompleteRef.current = onComplete;
 
-  useEffect(() => {
-    setFrameIndex(0);
-    completedRef.current = false;
-    onFrameRef.current?.(0);
-  }, [src, resetKey]);
+  const isControlled = controlledFrame !== undefined;
 
   useEffect(() => {
-    if (paused || frameCount <= 1) return;
+    if (isControlled) return;
+    setInternalFrame(0);
+    completedRef.current = false;
+    onFrameRef.current?.(0);
+  }, [src, resetKey, isControlled]);
+
+  useEffect(() => {
+    if (isControlled || paused || frameCount <= 1) return;
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&
@@ -59,24 +66,25 @@ export function SpriteAnimation({
       return;
     }
 
+    const effectiveDuration = Math.max(16, frameDurationMs / Math.max(0.1, speedMultiplier));
     let rafId = 0;
     let lastTick = performance.now();
     let currentFrame = 0;
 
     const tick = (now: number) => {
-      if (now - lastTick >= frameDurationMs) {
-        const steps = Math.floor((now - lastTick) / frameDurationMs);
-        lastTick += steps * frameDurationMs;
+      if (now - lastTick >= effectiveDuration) {
+        const steps = Math.floor((now - lastTick) / effectiveDuration);
+        lastTick += steps * effectiveDuration;
 
         if (loop) {
           currentFrame = (currentFrame + steps) % frameCount;
-          setFrameIndex(currentFrame);
+          setInternalFrame(currentFrame);
           onFrameRef.current?.(currentFrame);
         } else {
           const next = currentFrame + steps;
           if (next >= frameCount - 1) {
             currentFrame = frameCount - 1;
-            setFrameIndex(currentFrame);
+            setInternalFrame(currentFrame);
             onFrameRef.current?.(currentFrame);
             if (!completedRef.current) {
               completedRef.current = true;
@@ -85,7 +93,7 @@ export function SpriteAnimation({
             return;
           }
           currentFrame = next;
-          setFrameIndex(currentFrame);
+          setInternalFrame(currentFrame);
           onFrameRef.current?.(currentFrame);
         }
       }
@@ -94,10 +102,14 @@ export function SpriteAnimation({
 
     rafId = requestAnimationFrame(tick);
     return () => cancelAnimationFrame(rafId);
-  }, [src, frameCount, frameDurationMs, loop, paused, resetKey]);
+  }, [isControlled, src, frameCount, frameDurationMs, loop, paused, speedMultiplier, resetKey]);
 
-  const posX = frameCount > 1 ? (frameIndex / (frameCount - 1)) * 100 : 0;
-  const offset = frameOffsets?.[frameIndex];
+  const activeFrame = isControlled
+    ? Math.max(0, Math.min(frameCount - 1, controlledFrame))
+    : internalFrame;
+
+  const posX = frameCount > 1 ? (activeFrame / (frameCount - 1)) * 100 : 0;
+  const offset = frameOffsets?.[activeFrame];
   const transform =
     offset && (offset[0] !== 0 || offset[1] !== 0)
       ? `translate(${offset[0]}px, ${offset[1]}px)`

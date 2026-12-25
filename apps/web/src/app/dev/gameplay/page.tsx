@@ -7,6 +7,7 @@ import { APP_NAME } from "@fanxi/shared";
 import {
   CricketGround,
   type GroundAnimationPreset,
+  type PlaybackSpeed,
 } from "@/components/gameplay/CricketGround";
 import { DeliveryHistory } from "@/components/gameplay/DeliveryHistory";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
@@ -47,6 +48,7 @@ export default function DevGameplayPreviewPage() {
   const [state, setState] = useState<GameplayPreviewState>(PREVIEW_BASE_STATE);
   const [animPreset, setAnimPreset] = useState<GroundAnimationPreset>("idle");
   const [animTrigger, setAnimTrigger] = useState(0);
+  const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
 
   const setRole = (role: PreviewRole) => {
     setState((prev) => ({ ...prev, role }));
@@ -113,7 +115,11 @@ export default function DevGameplayPreviewPage() {
         />
 
         {/* 2. Cricket Ground */}
-        <CricketGround preset={animPreset} triggerKey={animTrigger} />
+        <CricketGround
+          preset={animPreset}
+          triggerKey={animTrigger}
+          playbackSpeed={playbackSpeed}
+        />
 
         {/* 3. Delivery History */}
         <DeliveryHistory deliveries={state.deliveries} />
@@ -231,6 +237,37 @@ export default function DevGameplayPreviewPage() {
                 {anim.label}
               </button>
             ))}
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-[#D6D2C5]/70">
+            <div className="flex items-center gap-1.5">
+              <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
+                Speed:
+              </span>
+              {([0.25, 0.5, 1] as PlaybackSpeed[]).map((spd) => (
+                <button
+                  key={spd}
+                  type="button"
+                  onClick={() => setPlaybackSpeed(spd)}
+                  className={cn(
+                    "border px-2 py-0.5 tabular-nums",
+                    playbackSpeed === spd
+                      ? "border-[#20251F] bg-[#20251F] text-[#FCFAF4]"
+                      : "border-[#D6D2C5] bg-[#F5F2E9] text-[#20251F]",
+                  )}
+                >
+                  {spd}x
+                </button>
+              ))}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => triggerAnimation(animPreset)}
+              className="border border-[#185440] bg-[#F5F2E9] px-2.5 py-0.5 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+            >
+              Replay Delivery
+            </button>
           </div>
         </section>
       </div>
