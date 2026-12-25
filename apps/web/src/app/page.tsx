@@ -26,6 +26,7 @@ import {
   savePlayerPreferences,
   savePlayerTeam,
 } from "@/services/player.service";
+import { soundManager } from "@/services/sound.service";
 
 type SyncMessage = {
   type: "SESSION_SYNC";
@@ -64,6 +65,7 @@ export default function HomePage() {
     setSelectedCategory(nextPrefs.category as QuizCategory);
     setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
     setSoundEnabled(nextPrefs.soundEnabled);
+    soundManager.setEnabled(nextPrefs.soundEnabled);
     setLanguage(nextPrefs.language as LanguageCode);
     setTutorialCompleted(nextPrefs.tutorialCompleted);
   };
@@ -157,6 +159,7 @@ export default function HomePage() {
       setSelectedCategory(nextPrefs.category as QuizCategory);
       setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
       setSoundEnabled(nextPrefs.soundEnabled);
+      soundManager.setEnabled(nextPrefs.soundEnabled);
       setLanguage(nextPrefs.language as LanguageCode);
       if (stats) {
         broadcastSync(stats, nextPrefs);

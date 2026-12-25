@@ -1,5 +1,6 @@
 "use client";
 
+import { motion } from "motion/react";
 import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import { TeamLogo } from "@/components/TeamLogo";
 import type { PreviewRole } from "@/features/gameplay/previewFixtures";
@@ -60,9 +61,15 @@ export function ScoreboardBar({
 
         {/* Center Score & Over */}
         <div className="text-center tabular-nums">
-          <div className="font-editorial text-2xl font-bold leading-none text-[#20251F] sm:text-3xl">
+          <motion.div
+            key={`${runs}-${wickets}`}
+            initial={{ scale: 1.08, opacity: 0.7 }}
+            animate={{ scale: 1, opacity: 1 }}
+            transition={{ duration: 0.18 }}
+            className="font-editorial text-2xl font-bold leading-none text-[#20251F] sm:text-3xl"
+          >
             {runs}/{wickets}
-          </div>
+          </motion.div>
           <div className="mt-1 text-[11px] text-[#65685F]">
             Over {overNotation} · {ballsRemaining} {ballsRemaining === 1 ? "ball" : "balls"} left
           </div>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { SpriteAnimation } from "@/components/gameplay/SpriteAnimation";
 import { SPRITE_SPECS } from "@/features/gameplay/assets";
+import { soundManager } from "@/services/sound.service";
 import { cn } from "@/utils/cn";
 
 export type CoinTossPhase =
@@ -47,6 +48,8 @@ export function CoinTossOverlay({
       setCoinOffsetY(0);
       return;
     }
+
+    soundManager.play("toss", `toss:${triggerKey}`);
 
     const prefersReducedMotion =
       typeof window !== "undefined" &&

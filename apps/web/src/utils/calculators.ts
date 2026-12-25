@@ -7,28 +7,40 @@ export interface ScoringPreview {
   explanation: string;
 }
 
+function capitalizeStrategy(strategy: PublicStrategy): string {
+  return strategy.charAt(0).toUpperCase() + strategy.slice(1);
+}
+
 export function calculatePublicDeliveryOutcome(
   batterCorrect: boolean,
   bowlerCorrect: boolean,
   strategy: PublicStrategy,
 ): ScoringPreview {
+  const stratLabel = `${capitalizeStrategy(strategy)} shot`;
+  const batterText = batterCorrect ? "Batter correct" : "batter wrong";
+  const bowlerText = bowlerCorrect ? "bowler correct" : "bowler wrong";
+
   if (batterCorrect && bowlerCorrect) {
     const runs = strategy === "defensive" ? 1 : strategy === "balanced" ? 2 : 3;
+    const label =
+      runs === 1 ? "Quick single!" : runs === 2 ? "Good running!" : "Three runs!";
     return {
       runs,
       isWicket: false,
-      label: `${runs} run${runs === 1 ? "" : "s"}`,
-      explanation: `Both answered correctly. On ${strategy}, the batter scores ${runs}.`,
+      label,
+      explanation: `${stratLabel}. ${batterText}, ${bowlerText}. ${runs} run${runs === 1 ? "" : "s"}.`,
     };
   }
 
   if (batterCorrect && !bowlerCorrect) {
     const runs = strategy === "defensive" ? 2 : strategy === "balanced" ? 4 : 6;
+    const label =
+      runs === 6 ? "SIX!" : runs === 4 ? "FOUR!" : "Good running!";
     return {
       runs,
       isWicket: false,
-      label: runs === 6 ? "6 (Six)" : runs === 4 ? "4 (Four)" : "2 runs",
-      explanation: `Batter beat the bowler (${strategy} strategy) for ${runs} runs.`,
+      label,
+      explanation: `${stratLabel}. ${batterText}, ${bowlerText}. ${runs} runs.`,
     };
   }
 
@@ -37,15 +49,15 @@ export function calculatePublicDeliveryOutcome(
       return {
         runs: 0,
         isWicket: false,
-        label: "0 (Dot ball)",
-        explanation: "Bowler answered correctly, but Defensive protected the batter's wicket.",
+        label: "Dot ball!",
+        explanation: `${stratLabel}. Batter wrong, bowler correct. 0 runs.`,
       };
     }
     return {
       runs: 0,
       isWicket: true,
-      label: "W (Wicket)",
-      explanation: `Bowler answered correctly while batter missed on ${strategy} — wicket falls.`,
+      label: "WICKET!",
+      explanation: `${stratLabel}. Batter wrong, bowler correct. Wicket.`,
     };
   }
 
@@ -54,16 +66,16 @@ export function calculatePublicDeliveryOutcome(
     return {
       runs: 0,
       isWicket: true,
-      label: "W (Wicket)",
-      explanation: "Both missed, and Aggressive risk costs a wicket.",
+      label: "WICKET!",
+      explanation: `${stratLabel}. Batter wrong, bowler wrong. Wicket.`,
     };
   }
 
   return {
     runs: 0,
     isWicket: false,
-    label: "0 (Dot ball)",
-    explanation: `Both missed on ${strategy}; dot ball with no wicket lost.`,
+    label: "Dot ball!",
+    explanation: `${stratLabel}. Batter wrong, bowler wrong. 0 runs.`,
   };
 }
 

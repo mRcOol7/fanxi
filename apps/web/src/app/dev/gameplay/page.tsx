@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { APP_NAME } from "@fanxi/shared";
 import {
@@ -34,6 +34,12 @@ import {
   type PublicStrategy,
   type ScoringPreview,
 } from "@/utils/calculators";
+import {
+  getVibrationPreference,
+  setVibrationPreference,
+} from "@/services/haptics.service";
+import { initAnonymousSession, savePlayerPreferences } from "@/services/player.service";
+import { soundManager, type SoundEffectKey } from "@/services/sound.service";
 import { cn } from "@/utils/cn";
 
 type FlowScreen =
@@ -113,6 +119,10 @@ export default function DevGameplayPreviewPage() {
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
   const [debugAnchors, setDebugAnchors] = useState(false);
 
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [vibrationEnabled, setVibrationEnabled] = useState(true);
+
   const pendingSettlementRef = useRef<{
     outcome: ScoringPreview;
     settled: boolean;
@@ -128,8 +138,33 @@ export default function DevGameplayPreviewPage() {
       : 10;
 
   useEffect(() => {
+    soundManager.preload();
+    setVibrationEnabled(getVibrationPreference());
+
+    const handleGesture = () => {
+      soundManager.unlock();
+    };
+    window.addEventListener("pointerdown", handleGesture, { once: true });
+    window.addEventListener("keydown", handleGesture, { once: true });
+
+    let active = true;
+    initAnonymousSession()
+      .then((res) => {
+        if (!active) return;
+        setCsrfToken(res.csrfToken);
+        setSoundEnabled(res.preferences.soundEnabled);
+        soundManager.setEnabled(res.preferences.soundEnabled);
+      })
+      .catch(() => {
+        // Preview remains functional offline
+      });
+
     return () => {
+      active = false;
+      window.removeEventListener("pointerdown", handleGesture);
+      window.removeEventListener("keydown", handleGesture);
       window.clearTimeout(opponentDelayRef.current);
+      soundManager.stopAll();
     };
   }, []);
 
@@ -273,6 +308,38 @@ export default function DevGameplayPreviewPage() {
     return () => window.clearInterval(interval);
   }, [flowScreen, state.phase]);
 
+  // Play countdown tick during final 3 seconds of active question
+  useEffect(() => {
+    if (
+      flowScreen === "active_delivery" &&
+      state.phase === "question_active" &&
+      state.questionTimerSeconds <= 3 &&
+      state.questionTimerSeconds >= 1
+    ) {
+      soundManager.play("tick");
+    }
+  }, [flowScreen, state.phase, state.questionTimerSeconds]);
+
+  const handleToggleSound = async () => {
+    soundManager.unlock();
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundManager.setEnabled(next);
+    if (csrfToken) {
+      try {
+        await savePlayerPreferences({ soundEnabled: next }, csrfToken);
+      } catch {
+        // Keep local mute state responsive
+      }
+    }
+  };
+
+  const handleToggleVibration = () => {
+    const next = !vibrationEnabled;
+    setVibrationEnabled(next);
+    setVibrationPreference(next);
+  };
+
   const handleSelectOption = (idx: number) => {
     if (state.phase !== "question_active" || state.lockedOptionIndex !== null) {
       return;
@@ -354,6 +421,7 @@ export default function DevGameplayPreviewPage() {
   const resetPreview = () => {
     window.clearTimeout(opponentDelayRef.current);
     pendingSettlementRef.current = null;
+    soundManager.stopAll();
     setAutoSequence(false);
     setFlowScreen("active_delivery");
     setAnimPreset("idle");
@@ -401,6 +469,31 @@ export default function DevGameplayPreviewPage() {
           </div>
 
           <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => void handleToggleSound()}
+              aria-label={soundEnabled ? "Mute sounds" : "Enable sounds"}
+              className="inline-flex items-center gap-1 border border-[#D6D2C5] bg-[#FCFAF4] px-2 py-1 text-xs text-[#20251F] hover:border-[#20251F]"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-3.5 w-3.5 text-[#185440]" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-[#65685F]" />
+              )}
+              <span className="hidden sm:inline">{soundEnabled ? "Sound" : "Muted"}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleToggleVibration}
+              className={cn(
+                "border px-2 py-1 text-xs",
+                vibrationEnabled
+                  ? "border-[#185440] bg-[#FCFAF4] text-[#185440]"
+                  : "border-[#D6D2C5] bg-[#FCFAF4] text-[#65685F]",
+              )}
+            >
+              Haptics: {vibrationEnabled ? "On" : "Off"}
+            </button>
             <button
               type="button"
               onClick={playNextDelivery}
@@ -504,10 +597,30 @@ export default function DevGameplayPreviewPage() {
                   triggerKey={animTrigger}
                   playbackSpeed={playbackSpeed}
                   debugAnchors={debugAnchors}
+                  vibrationEnabled={vibrationEnabled}
                   onContactOrImpact={handleContactOrImpact}
                 />
 
-                <DeliveryHistory deliveries={state.deliveries} />
+                <DeliveryHistory
+                  deliveries={state.deliveries}
+                  latestBallIndex={state.ballsBowled - 1}
+                />
+
+                {state.answerStatus === "answer_revealed" && state.resultLabel && (
+                  <div className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2">
+                    <span
+                      className={cn(
+                        "font-editorial text-sm font-bold",
+                        state.resultLabel.includes("WICKET")
+                          ? "text-[#AB422B]"
+                          : "text-[#185440]",
+                      )}
+                    >
+                      {state.resultLabel}
+                    </span>
+                    <span className="text-[#65685F]">{state.resultSummary}</span>
+                  </div>
+                )}
 
                 <StrategySelector
                   role={state.role}
@@ -700,6 +813,33 @@ export default function DevGameplayPreviewPage() {
             >
               Debug Anchors: {debugAnchors ? "On" : "Off"}
             </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-[#D6D2C5]/70">
+            <span className="font-semibold uppercase tracking-wider text-[#65685F] mr-1">
+              Test Sounds:
+            </span>
+            {(
+              [
+                { key: "batHit", label: "bat-hit.wav" },
+                { key: "wicket", label: "wicket.wav" },
+                { key: "crowdSix", label: "crowd.wav" },
+                { key: "tick", label: "tick.wav" },
+                { key: "toss", label: "toss.wav" },
+              ] as Array<{ key: SoundEffectKey; label: string }>
+            ).map((s) => (
+              <button
+                key={s.key}
+                type="button"
+                onClick={() => {
+                  soundManager.unlock();
+                  soundManager.play(s.key);
+                }}
+                className="border border-[#D6D2C5] bg-[#F5F2E9] px-2 py-0.5 text-[#20251F] hover:border-[#185440]"
+              >
+                {s.label}
+              </button>
+            ))}
           </div>
         </section>
       </div>

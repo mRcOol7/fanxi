@@ -7,6 +7,8 @@ import {
   preloadGameplayAssets,
   SPRITE_SPECS,
 } from "@/features/gameplay/assets";
+import { triggerHaptic } from "@/services/haptics.service";
+import { soundManager } from "@/services/sound.service";
 
 export type GroundAnimationPreset =
   | "idle"
@@ -30,6 +32,7 @@ interface CricketGroundProps {
   triggerKey: number;
   playbackSpeed?: PlaybackSpeed;
   debugAnchors?: boolean;
+  vibrationEnabled?: boolean;
   onContactOrImpact?: () => void;
 }
 
@@ -92,12 +95,15 @@ export function CricketGround({
   triggerKey,
   playbackSpeed = 1,
   debugAnchors = false,
+  vibrationEnabled = true,
   onContactOrImpact,
 }: CricketGroundProps) {
   const [render, setRender] = useState<TimelineRenderState>(INITIAL_RENDER_STATE);
   const rafRef = useRef<number>(0);
   const speedRef = useRef<PlaybackSpeed>(playbackSpeed);
   speedRef.current = playbackSpeed;
+  const vibrationRef = useRef(vibrationEnabled);
+  vibrationRef.current = vibrationEnabled;
   const contactFiredRef = useRef(false);
   const onContactRef = useRef(onContactOrImpact);
   onContactRef.current = onContactOrImpact;
@@ -240,6 +246,21 @@ export function CricketGround({
       } else if (t >= T_BAT_CONTACT) {
         if (!contactFiredRef.current && (isWicket ? t >= wicketImpactTime : true)) {
           contactFiredRef.current = true;
+          const dedupeBase = `${preset}-${triggerKey}`;
+          if (isWicket) {
+            soundManager.play("wicket", `wicket:${dedupeBase}`);
+            triggerHaptic("wicket", vibrationRef.current);
+          } else {
+            soundManager.play("batHit", `bat:${dedupeBase}`);
+            triggerHaptic("bat_contact", vibrationRef.current);
+            if (isFour) {
+              soundManager.play("crowdFour", `crowd4:${dedupeBase}`);
+              triggerHaptic("four", vibrationRef.current);
+            } else if (isSix) {
+              soundManager.play("crowdSix", `crowd6:${dedupeBase}`);
+              triggerHaptic("six", vibrationRef.current);
+            }
+          }
           onContactRef.current?.();
         }
         if (isWicket) {
