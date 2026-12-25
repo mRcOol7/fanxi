@@ -54,7 +54,7 @@ interface TimelineRenderState {
 // Measured sprite anchor coordinates in ground percentage units
 const ANCHORS = {
   groundBaselineY: 13,
-  release: { x: 33.1, y: 66.8 }, // bowler-delivery frame 4 raised fingertips at crease (left=22%)
+  release: { x: 22.1, y: 66.8 }, // bowler-delivery frame 4 raised fingertips behind/on popping crease (left=11%)
   wicketImpact: { x: 86.5, y: 25 },
   batContact: {
     defensive: { x: 72.1, y: 22.0 }, // batter-defensive frame 3 blade midpoint
@@ -66,7 +66,7 @@ const ANCHORS = {
 const INITIAL_RENDER_STATE: TimelineRenderState = {
   bowlerAnim: "idle",
   bowlerFrame: undefined,
-  bowlerX: 8,
+  bowlerX: 2,
   batterAnim: "idle",
   batterFrame: undefined,
   ballVisible: false,
@@ -168,29 +168,29 @@ export function CricketGround({
         return;
       }
 
-      // 1. Bowler runs from 8% to 22% (bowling crease inside pitch) and stays through follow-through
+      // 1. Bowler runs from 2% up to 11% (front foot on/behind white popping crease, never crossing it)
       let bowlerAnim: BowlerAnimState = "idle";
       let bowlerFrame: number | undefined = undefined;
-      let bowlerX = 8;
+      let bowlerX = 2;
 
       if (t < T_RUNUP_END) {
         const u = t / T_RUNUP_END;
         bowlerAnim = "runup";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 8 + u * 14; // 8% -> 22%
+        bowlerX = 2 + u * 9; // 2% -> 11%
       } else if (t < T_DELIVERY_END) {
         const u = (t - T_RUNUP_END) / (T_DELIVERY_END - T_RUNUP_END);
         bowlerAnim = "delivery";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 22;
+        bowlerX = 11;
       } else if (t < T_DELIVERY_END + 220) {
         bowlerAnim = "delivery";
         bowlerFrame = 5;
-        bowlerX = 22;
+        bowlerX = 11;
       } else {
         bowlerAnim = "idle";
         bowlerFrame = undefined;
-        bowlerX = 22;
+        bowlerX = 11;
       }
 
       // 2. Batter swing aligned so blade contact frame lands at T_BAT_CONTACT
