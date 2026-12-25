@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import type { IplTeam } from "@/config/teams";
 import { cn } from "@/utils/cn";
 
@@ -23,27 +23,11 @@ export function TeamLogo({
   fallbackMode = "none",
   className,
 }: TeamLogoProps) {
-  const [loadedSrc, setLoadedSrc] = useState<string | null>(null);
-
-  useEffect(() => {
-    let active = true;
-    const probe = new window.Image();
-    probe.onload = () => {
-      if (active) setLoadedSrc(team.logoPath);
-    };
-    probe.onerror = () => {
-      if (active) setLoadedSrc(null);
-    };
-    probe.src = team.logoPath;
-
-    return () => {
-      active = false;
-    };
-  }, [team.logoPath]);
+  const [hasError, setHasError] = useState(false);
 
   const dimensionClass = SIZE_CLASSES[size];
 
-  if (loadedSrc) {
+  if (team.hasLogo && !hasError) {
     return (
       <span
         className={cn(
@@ -53,8 +37,9 @@ export function TeamLogo({
         )}
       >
         <img
-          src={loadedSrc}
+          src={team.logoPath}
           alt={team.shortName}
+          onError={() => setHasError(true)}
           className="h-full w-full object-contain"
         />
       </span>
