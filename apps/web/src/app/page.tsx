@@ -45,6 +45,7 @@ export default function HomePage() {
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel>("Standard");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [language, setLanguage] = useState<LanguageCode>("en");
+  const [tutorialCompleted, setTutorialCompleted] = useState<boolean>(false);
 
   const [isSavingTeam, setIsSavingTeam] = useState(false);
   const [teamError, setTeamError] = useState<string | null>(null);
@@ -64,6 +65,7 @@ export default function HomePage() {
     setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
     setSoundEnabled(nextPrefs.soundEnabled);
     setLanguage(nextPrefs.language as LanguageCode);
+    setTutorialCompleted(nextPrefs.tutorialCompleted);
   };
 
   const broadcastSync = (
@@ -118,6 +120,7 @@ export default function HomePage() {
     difficulty: selectedDifficulty,
     soundEnabled,
     language,
+    tutorialCompleted,
   });
 
   const handleSelectTeam = async (team: IplTeam) => {

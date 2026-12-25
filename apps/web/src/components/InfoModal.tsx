@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import {
   HOW_TO_PLAY_RULES,
@@ -135,7 +136,18 @@ export function InfoModal({ topic, onClose }: InfoModalProps) {
           </div>
         )}
 
-        <div className="mt-6 flex justify-end border-t border-[#D6D2C5] pt-3">
+        <div className="mt-6 flex flex-wrap items-center justify-between gap-2 border-t border-[#D6D2C5] pt-3">
+          {isHowToPlay ? (
+            <Link
+              href="/how-to-play"
+              onClick={onClose}
+              className="bg-[#185440] px-3.5 py-1.5 text-xs font-medium text-[#FCFAF4] hover:opacity-95"
+            >
+              Interactive Rules &amp; Tutorial
+            </Link>
+          ) : (
+            <span />
+          )}
           <button
             type="button"
             onClick={onClose}

@@ -60,6 +60,7 @@ function formatPreferences(
     difficulty: string;
     soundEnabled: boolean;
     language: string;
+    tutorialCompleted: boolean;
   } | null,
 ): PublicPlayerPreferences {
   return {
@@ -67,6 +68,7 @@ function formatPreferences(
     difficulty: prefs?.difficulty ?? "Standard",
     soundEnabled: prefs?.soundEnabled ?? true,
     language: prefs?.language ?? "en",
+    tutorialCompleted: prefs?.tutorialCompleted ?? false,
   };
 }
 

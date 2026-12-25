@@ -95,13 +95,14 @@ model TeamMembership {
 }
 
 model PlayerPreferences {
-  id           String   @id @default(uuid())
-  playerId     String   @unique
-  category     String   @default("Mixed")
-  difficulty   String   @default("Standard")
-  soundEnabled Boolean  @default(true)
-  language     String   @default("en")
-  updatedAt    DateTime @updatedAt
+  id                String   @id @default(uuid())
+  playerId          String   @unique
+  category          String   @default("Mixed")
+  difficulty        String   @default("Standard")
+  soundEnabled      Boolean  @default(true)
+  language          String   @default("en")
+  tutorialCompleted Boolean  @default(false)
+  updatedAt         DateTime @updatedAt
 
   player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
 }

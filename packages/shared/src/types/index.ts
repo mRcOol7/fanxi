@@ -48,6 +48,7 @@ export interface PublicPlayerPreferences {
   difficulty: string;
   soundEnabled: boolean;
   language: string;
+  tutorialCompleted: boolean;
 }
 
 export interface AnonymousSessionResponse {
@@ -70,6 +71,7 @@ export interface UpdatePreferencesRequest {
   difficulty?: string;
   soundEnabled?: boolean;
   language?: string;
+  tutorialCompleted?: boolean;
 }
 
 /**

@@ -96,6 +96,7 @@ export async function updatePlayerPreferences(
     difficulty?: string;
     soundEnabled?: boolean;
     language?: string;
+    tutorialCompleted?: boolean;
   },
 ): Promise<PublicPlayerPreferences> {
   const updated = await prisma.playerPreferences.upsert({
@@ -105,6 +106,9 @@ export async function updatePlayerPreferences(
       ...(input.difficulty !== undefined ? { difficulty: input.difficulty } : {}),
       ...(input.soundEnabled !== undefined ? { soundEnabled: input.soundEnabled } : {}),
       ...(input.language !== undefined ? { language: input.language } : {}),
+      ...(input.tutorialCompleted !== undefined
+        ? { tutorialCompleted: input.tutorialCompleted }
+        : {}),
     },
     create: {
       playerId,
@@ -112,6 +116,7 @@ export async function updatePlayerPreferences(
       difficulty: input.difficulty ?? "Standard",
       soundEnabled: input.soundEnabled ?? true,
       language: input.language ?? "en",
+      tutorialCompleted: input.tutorialCompleted ?? false,
     },
   });
 
@@ -120,5 +125,6 @@ export async function updatePlayerPreferences(
     difficulty: updated.difficulty,
     soundEnabled: updated.soundEnabled,
     language: updated.language,
+    tutorialCompleted: updated.tutorialCompleted,
   };
 }

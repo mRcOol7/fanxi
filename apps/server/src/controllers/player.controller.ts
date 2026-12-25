@@ -31,6 +31,7 @@ const updatePreferencesSchema = z.object({
   difficulty: z.enum(["Standard", "Advanced"]).optional(),
   soundEnabled: z.boolean().optional(),
   language: z.enum(["en", "hi"]).optional(),
+  tutorialCompleted: z.boolean().optional(),
 });
 
 export async function selectTeamController(
