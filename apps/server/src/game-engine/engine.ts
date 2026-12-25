@@ -134,6 +134,7 @@ export class BrainCricketMatch {
 
   private strategyDeadlineMs: number | null = null;
   private selectedStrategy: BattingStrategy | null = null;
+  private preselectedStrategy: BattingStrategy = "balanced";
 
   private questionDeadlineMs: number | null = null;
   private batterDelivery: PlayerDeliveryState | null = null;
@@ -282,6 +283,7 @@ export class BrainCricketMatch {
 
     if (!this.currentInnings) {
       // Normal Innings 1
+      this.preselectedStrategy = "balanced";
       this.currentInnings = {
         inningsNumber: 1,
         superOverRound: 0,
@@ -300,6 +302,7 @@ export class BrainCricketMatch {
       };
     } else if (this.currentInnings.inningsNumber === 1) {
       // Transition to Innings 2 (normal or current Super Over)
+      this.preselectedStrategy = "balanced";
       const prev = this.currentInnings;
       this.currentInnings = {
         inningsNumber: 2,
@@ -321,6 +324,7 @@ export class BrainCricketMatch {
       };
     } else {
       // Starting 1st innings of a new Super Over round (alternate batting order!)
+      this.preselectedStrategy = "balanced";
       const prevSecondInnings = this.currentInnings;
       this.currentInnings = {
         inningsNumber: 1,
@@ -343,8 +347,21 @@ export class BrainCricketMatch {
     return this.enterStrategySelection();
   }
 
+  public getPreselectedStrategy(): BattingStrategy {
+    const innings = this.currentInnings;
+    if (
+      innings &&
+      this.preselectedStrategy === "defensive" &&
+      innings.defensiveUsed >= innings.defensiveLimit
+    ) {
+      return "balanced";
+    }
+    return this.preselectedStrategy;
+  }
+
   private enterStrategySelection(): { strategyDeadlineMs: number } {
     this.selectedStrategy = null;
+    this.preselectedStrategy = this.getPreselectedStrategy();
     this.strategyDeadlineMs = this.clock.now() + ENGINE_TIMERS_MS.STRATEGY_SELECTION;
     this.state = "STRATEGY_SELECTION";
     return { strategyDeadlineMs: this.strategyDeadlineMs };
@@ -372,6 +389,7 @@ export class BrainCricketMatch {
     }
 
     this.selectedStrategy = strategy;
+    this.preselectedStrategy = strategy;
     if (strategy === "defensive") {
       innings.defensiveUsed += 1;
     }
@@ -384,7 +402,13 @@ export class BrainCricketMatch {
     if (this.strategyDeadlineMs !== null && this.clock.now() < this.strategyDeadlineMs) {
       throw new InvalidMatchActionError("Strategy deadline has not expired yet");
     }
-    this.selectedStrategy = "balanced";
+    const chosen = this.getPreselectedStrategy();
+    this.selectedStrategy = chosen;
+    this.preselectedStrategy = chosen;
+    const innings = this.currentInnings;
+    if (chosen === "defensive" && innings && innings.defensiveUsed < innings.defensiveLimit) {
+      innings.defensiveUsed += 1;
+    }
     return this.activateNextQuestion();
   }
 

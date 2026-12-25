@@ -14,6 +14,7 @@ import type {
 import { prisma } from "../config/database";
 import {
   BrainCricketMatch,
+  buildViewerDeliveryCommentary,
   InvalidMatchActionError,
   loadMatchQuestionSet,
   type BattingStrategy,
@@ -471,7 +472,7 @@ function syncSessionTimers(session: PracticeSession): void {
 
   if (session.phase === "STRATEGY_SELECTION" && session.deadlineMs && now >= session.deadlineMs) {
     const broadcast = session.engine.resolveStrategyTimeout();
-    session.currentBallStrategy = "balanced";
+    session.currentBallStrategy = session.engine.getPreselectedStrategy();
     activateQuestionState(session, broadcast);
     return;
   }
@@ -556,9 +557,17 @@ function recordSettledDelivery(
               ? "Quick single!"
               : "Dot ball!";
 
-  const stratText =
-    ball.strategy.charAt(0).toUpperCase() + ball.strategy.slice(1) + " shot";
-  const explanation = `${stratText}. Batter ${ball.batterCorrect ? "correct" : "wrong"}, bowler ${ball.bowlerCorrect ? "correct" : "wrong"}. ${reveal.outcome.isWicket ? "Wicket." : `${reveal.outcome.runs} run${reveal.outcome.runs === 1 ? "" : "s"}.`}`;
+  const explanation = buildViewerDeliveryCommentary({
+    strategy: ball.strategy,
+    batterCorrect: ball.batterCorrect,
+    bowlerCorrect: ball.bowlerCorrect,
+    batterTimedOut: ball.batterTimedOut,
+    bowlerTimedOut: ball.bowlerTimedOut,
+    runs: reveal.outcome.runs,
+    isWicket: reveal.outcome.isWicket,
+    viewerIsBatter: isUserBatting,
+    opponentTeamCode: session.opponentTeamCode,
+  });
 
   session.lastResult = {
     runs: reveal.outcome.runs,
@@ -699,9 +708,8 @@ function serializeSession(session: PracticeSession): PracticePublicState {
     return b.isWicket ? "W" : String(b.runs);
   });
 
-  const lastBall = inn?.balls[inn.balls.length - 1];
   const selectedStrategy: BattingStrategy | null =
-    session.currentBallStrategy ?? lastBall?.strategy ?? null;
+    session.currentBallStrategy ?? session.engine.getPreselectedStrategy();
 
   const completedInnings = session.engine
     .getCompletedNormalInnings()

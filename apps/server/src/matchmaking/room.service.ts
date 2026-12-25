@@ -12,6 +12,7 @@ import type {
 import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
 import {
+  buildViewerDeliveryCommentary,
   calculateDeliveryOutcome,
   formatOverNotation,
   loadMatchQuestionSet,
@@ -103,6 +104,7 @@ interface InternalPendingOutcome {
 interface InternalActiveDelivery {
   deliveryId: string;
   ballNumber: number;
+  preselectedStrategy: BattingStrategy;
   selectedStrategy: BattingStrategy | null;
   questionA: PlayerDeliveryState | null;
   questionB: PlayerDeliveryState | null;
@@ -129,6 +131,7 @@ export interface InternalInningsRecord {
   ballsRemaining: number;
   wicketsRemaining: number;
   defensiveLeft: number;
+  lastStrategy: BattingStrategy;
   target: number | null;
   deliveries: string[];
   statsA: MultiplayerInningsPlayerStats;
@@ -258,14 +261,17 @@ function buildDeliveryCommentary(
   runs: number,
   isWicket: boolean,
 ): string {
-  const stratLabel = strategy.charAt(0).toUpperCase() + strategy.slice(1);
-  const batText = batterCorrect ? "batter correct" : "batter wrong";
-  const bowlText = bowlerCorrect ? "bowler correct" : "bowler wrong";
-  if (isWicket) {
-    return `${stratLabel} shot. ${batText}, ${bowlText}. WICKET!`;
-  }
-  const runText = runs === 1 ? "1 run" : `${runs} runs`;
-  return `${stratLabel} shot. ${batText}, ${bowlText}. ${runText}.`;
+  return buildViewerDeliveryCommentary({
+    strategy,
+    batterCorrect,
+    bowlerCorrect,
+    batterTimedOut: false,
+    bowlerTimedOut: false,
+    runs,
+    isWicket,
+    viewerIsBatter: true,
+    opponentTeamCode: "Opponent",
+  });
 }
 
 function createInningsRecord(params: {
@@ -293,6 +299,7 @@ function createInningsRecord(params: {
     ballsRemaining: maxBalls,
     wicketsRemaining: maxWickets,
     defensiveLeft,
+    lastStrategy: "balanced",
     target: params.target,
     deliveries: Array.from({ length: maxBalls }, () => "-"),
     statsA: emptyPlayerStats(),
@@ -391,11 +398,16 @@ async function finalizeTossDecision(
 function startStrategySelection(room: MultiplayerRoomRecord, now: number): void {
   if (!room.innings) return;
   const ballNumber = room.innings.ballsBowled + 1;
+  const prev = room.innings.lastStrategy ?? "balanced";
+  const preselected: BattingStrategy =
+    prev === "defensive" && room.innings.defensiveLeft <= 0 ? "balanced" : prev;
+  room.innings.lastStrategy = preselected;
   room.phase = "STRATEGY_SELECTION";
   room.phaseDeadlineAtMs = now + STRATEGY_DURATION_MS;
   room.activeDelivery = {
     deliveryId: randomBytes(12).toString("base64url"),
     ballNumber,
+    preselectedStrategy: preselected,
     selectedStrategy: null,
     questionA: null,
     questionB: null,
@@ -448,6 +460,7 @@ async function lockStrategyAndDeliverQuestion(
   if (chosenStrategy === "defensive") {
     room.innings.defensiveLeft -= 1;
   }
+  room.innings.lastStrategy = chosenStrategy;
 
   const qSet = await getMatchQuestions(room.matchId);
   if (!qSet) throw new Error("Match question bank unavailable.");
@@ -1063,7 +1076,8 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
       }
 
       if (room.phase === "STRATEGY_SELECTION") {
-        await lockStrategyAndDeliverQuestion(room, "balanced", now);
+        const preselected = room.activeDelivery?.preselectedStrategy ?? "balanced";
+        await lockStrategyAndDeliverQuestion(room, preselected, now);
         await saveRoom(room);
         return room;
       }
@@ -1141,7 +1155,7 @@ export function toPublicMatchState(
 
     delivery = {
       ballNumber: d.ballNumber,
-      selectedStrategy: d.selectedStrategy,
+      selectedStrategy: d.selectedStrategy ?? d.preselectedStrategy ?? "balanced",
       question: viewerQ ? createPublicDeliveryPayload(viewerQ) : null,
       maxQuestionSeconds: getQuestionDurationMs(room) / 1000,
       youAnswered: viewerAns !== null,
@@ -1161,7 +1175,17 @@ export function toPublicMatchState(
             batterTimedOut: d.pendingOutcome!.batterTimedOut,
             bowlerTimedOut: d.pendingOutcome!.bowlerTimedOut,
             ...createDeliveryRevealPayload(viewerQ!),
-            commentary: d.pendingOutcome!.commentary,
+            commentary: buildViewerDeliveryCommentary({
+              strategy: d.selectedStrategy ?? d.preselectedStrategy ?? "balanced",
+              batterCorrect: d.pendingOutcome!.batterCorrect,
+              bowlerCorrect: d.pendingOutcome!.bowlerCorrect,
+              batterTimedOut: d.pendingOutcome!.batterTimedOut,
+              bowlerTimedOut: d.pendingOutcome!.bowlerTimedOut,
+              runs: d.pendingOutcome!.runs,
+              isWicket: d.pendingOutcome!.isWicket,
+              viewerIsBatter: room.innings?.battingRole === viewerRole,
+              opponentTeamCode: opponent.teamCode,
+            }),
           }
         : null,
     };
