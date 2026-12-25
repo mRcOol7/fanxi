@@ -84,7 +84,7 @@ const T_RUNUP_END = 540;
 const T_BALL_RELEASE = 940; // bowler-delivery frame 4
 const T_DELIVERY_END = 1140; // bowler-delivery frame 5 complete
 const T_BAT_CONTACT = 1520;
-const T_BAT_SWING_START = 1180;
+const T_BAT_SWING_START = 1200;
 
 export function CricketGround({
   preset,
@@ -193,10 +193,10 @@ export function CricketGround({
         bowlerX = 20;
       }
 
-      // 2. Batter swing aligned so contact frame lands at T_BAT_CONTACT
+      // 2. Batter swing aligned so blade contact frame lands at T_BAT_CONTACT
       let batterAnim: BatterAnimState = "idle";
       let batterFrame: number | undefined = undefined;
-      const swingDuration = shotFrameCount * 95;
+      const swingDuration = shotFrameCount * 82;
       if (t >= T_BAT_SWING_START && t < T_BAT_SWING_START + swingDuration) {
         const u = (t - T_BAT_SWING_START) / swingDuration;
         batterAnim = shotType;
@@ -362,8 +362,8 @@ export function CricketGround({
         />
       </div>
 
-      {/* Layer 4: Wickets (immediately behind batter on right, within pitch bounds) */}
-      <div className="pointer-events-none absolute bottom-[13.5%] right-[10%] h-[34%] w-[7%]">
+      {/* Layer 4: Wickets (immediately behind batter on right, aligned on pitch) */}
+      <div className="pointer-events-none absolute bottom-[14%] right-[10%] h-[34%] w-[7%]">
         {render.wicketsBroken ? (
           <SpriteAnimation
             src={SPRITE_SPECS.wicketsBreaking.src}
@@ -378,7 +378,7 @@ export function CricketGround({
           <img
             src={GAMEPLAY_ASSETS.wicketsStanding}
             alt="Standing wickets"
-            className="h-full w-full translate-y-[8%] object-contain object-bottom"
+            className="h-full w-full translate-y-[6%] object-contain object-bottom"
           />
         )}
       </div>
