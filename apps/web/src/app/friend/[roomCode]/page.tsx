@@ -71,6 +71,10 @@ export default function FriendRoomPage({
 
         const initialRoom = await getFriendRoomApi(roomCode);
         if (!active) return;
+        if (initialRoom.status === "MATCH_STARTING" && initialRoom.matchId) {
+          router.push(`/match/${initialRoom.matchId}`);
+          return;
+        }
         serverOffsetMsRef.current = initialRoom.serverNowMs - Date.now();
         setRoom(initialRoom);
         setError(null);
@@ -130,6 +134,10 @@ export default function FriendRoomPage({
 
     socket.on(SOCKET_EVENTS.FRIEND_ROOM_STATE, (nextRoom) => {
       if (!active || nextRoom.roomCode !== roomCode) return;
+      if (nextRoom.status === "MATCH_STARTING" && nextRoom.matchId) {
+        router.push(`/match/${nextRoom.matchId}`);
+        return;
+      }
       serverOffsetMsRef.current = nextRoom.serverNowMs - Date.now();
       setRoom(nextRoom);
       setError(null);

@@ -941,7 +941,9 @@ export default function MultiplayerMatchPage({
                 <MatchResultCard
                   fixture={resultFixture}
                   isPractice={false}
+                  isFriend={matchState.isFriendMatch}
                   onPlayAgain={handlePlayAgain}
+                  onCreateNewRoom={() => router.push("/")}
                   onRematch={
                     rematchState?.status === "sent" ? undefined : handleRequestRematch
                   }

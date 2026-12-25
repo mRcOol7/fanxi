@@ -4,6 +4,7 @@ import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
 import { loadMatchQuestionSet } from "../game-engine";
 import { AppError } from "../middleware/error.middleware";
+import { createFriendMatchReservation } from "./room.service";
 
 const ROOM_CODE_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // Excludes O, 0, I, 1
 const ROOM_CODE_LENGTH = 6;
@@ -47,6 +48,7 @@ export interface InternalFriendRoom {
   expiresAtMs: number;
   host: InternalFriendPlayer;
   guest: InternalFriendPlayer | null;
+  matchId: string | null;
   cancellationReason: string | null;
 }
 
@@ -234,6 +236,7 @@ export async function createFriendRoom(
       disconnectedAtMs: null,
     },
     guest: null,
+    matchId: null,
     cancellationReason: null,
   };
 
@@ -253,7 +256,11 @@ export async function getFriendRoomForViewer(
   }
 
   const now = Date.now();
-  if (now >= room.expiresAtMs && room.status !== "CANCELLED") {
+  if (
+    now >= room.expiresAtMs &&
+    room.status !== "CANCELLED" &&
+    room.status !== "MATCH_STARTING"
+  ) {
     room.status = "EXPIRED";
     room.cancellationReason = "Room expired after 10 minutes.";
     await saveFriendRoom(room);
@@ -262,6 +269,10 @@ export async function getFriendRoomForViewer(
 
   const isHost = room.host.playerId === playerId;
   const isGuest = room.guest?.playerId === playerId;
+
+  if (!isHost && !isGuest && room.status === "MATCH_STARTING") {
+    throw new AppError("This friend room match has already started.", 409);
+  }
 
   if (!isHost && !isGuest && room.guest !== null && room.status !== "CANCELLED" && room.status !== "EXPIRED") {
     throw new AppError("This friend room is already full.", 409);
@@ -305,6 +316,10 @@ export async function joinFriendRoom(
       await saveFriendRoom(room);
       await releaseRoomPlayers(room);
       throw new AppError("This friend room has expired.", 410);
+    }
+
+    if (room.status === "MATCH_STARTING") {
+      throw new AppError("This friend room match has already started.", 409);
     }
 
     if (room.status === "CANCELLED") {
@@ -404,9 +419,33 @@ export async function setFriendReady(
       throw new AppError("You are not a participant in this friend room.", 403);
     }
 
-    room.status =
-      room.host.ready && room.guest.ready ? "BOTH_PLAYERS_READY" : "CONNECTED";
+    if (room.status === "MATCH_STARTING") {
+      return room;
+    }
 
+    if (room.host.ready && room.guest.ready) {
+      if (!room.matchId) {
+        const matchId = await createFriendMatchReservation({
+          category: room.category,
+          difficultyMode: room.difficultyMode,
+          host: {
+            playerId: room.host.playerId,
+            teamCode: room.host.teamCode,
+          },
+          guest: {
+            playerId: room.guest.playerId,
+            teamCode: room.guest.teamCode,
+          },
+        });
+        room.matchId = matchId;
+      }
+      room.status = "MATCH_STARTING";
+      await saveFriendRoom(room);
+      await releaseRoomPlayers(room);
+      return room;
+    }
+
+    room.status = "CONNECTED";
     await saveFriendRoom(room);
     return room;
   });
@@ -622,6 +661,7 @@ export function toPublicFriendRoomState(
           ready: room.guest.ready,
         }
       : null,
+    matchId: room.matchId ?? null,
     cancellationReason: room.cancellationReason,
   };
 }

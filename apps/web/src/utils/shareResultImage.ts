@@ -14,7 +14,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 
 export async function generateMatchResultPng(
   fixture: MatchResultFixture,
-  options?: { isPractice?: boolean },
+  options?: { isPractice?: boolean; isFriend?: boolean },
 ): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
@@ -47,7 +47,11 @@ export async function generateMatchResultPng(
   ctx.fillStyle = "#20251F";
   ctx.font = "bold 30px Georgia, serif";
   ctx.fillText(
-    options?.isPractice ? "FanXI — Practice Match" : "FanXI — Brain Cricket",
+    options?.isPractice
+      ? "FanXI — Practice Match"
+      : options?.isFriend
+        ? "FanXI — Friendly Match"
+        : "FanXI — Brain Cricket",
     crest ? 154 : 96,
     114,
   );
@@ -70,23 +74,34 @@ export async function generateMatchResultPng(
   const oppTeam =
     IPL_TEAMS.find((t) => t.id === fixture.opponentTeamId) ?? IPL_TEAMS[1]!;
 
+  const sameTeam = userTeam.id === oppTeam.id;
   const inn1 = fixture.innings[0];
   const inn2 = fixture.innings[1];
-  const userInn = inn1?.battingTeamId === userTeam.id ? inn1 : inn2;
-  const oppInn = inn1?.battingTeamId === oppTeam.id ? inn1 : inn2;
+  const userInn = sameTeam
+    ? undefined
+    : inn1?.battingTeamId === userTeam.id
+      ? inn1
+      : inn2;
+  const oppInn = sameTeam
+    ? undefined
+    : inn1?.battingTeamId === oppTeam.id
+      ? inn1
+      : inn2;
+  const userScoreText = userInn
+    ? `${userInn.runs}/${userInn.wickets} (${userInn.overs})`
+    : `${fixture.teamStats[0].runs}/${fixture.teamStats[0].wicketsLost}`;
+  const oppScoreText = oppInn
+    ? `${oppInn.runs}/${oppInn.wickets} (${oppInn.overs})`
+    : `${fixture.teamStats[1].runs}/${fixture.teamStats[1].wicketsLost}`;
 
   // Team logos & final scores
   if (userLogo) ctx.drawImage(userLogo, 180, 195, 110, 110);
   ctx.fillStyle = "#20251F";
   ctx.font = "bold 28px system-ui, sans-serif";
   ctx.textAlign = "center";
-  ctx.fillText(userTeam.shortName, 235, 342);
+  ctx.fillText(sameTeam ? `${userTeam.shortName} (You)` : userTeam.shortName, 235, 342);
   ctx.font = "bold 40px Georgia, serif";
-  ctx.fillText(
-    userInn ? `${userInn.runs}/${userInn.wickets} (${userInn.overs})` : "—",
-    235,
-    395,
-  );
+  ctx.fillText(userScoreText, 235, 395);
 
   ctx.fillStyle = "#65685F";
   ctx.font = "italic 28px Georgia, serif";
@@ -95,13 +110,9 @@ export async function generateMatchResultPng(
   if (oppLogo) ctx.drawImage(oppLogo, 910, 195, 110, 110);
   ctx.fillStyle = "#20251F";
   ctx.font = "bold 28px system-ui, sans-serif";
-  ctx.fillText(oppTeam.shortName, 965, 342);
+  ctx.fillText(sameTeam ? `${oppTeam.shortName} (Opp)` : oppTeam.shortName, 965, 342);
   ctx.font = "bold 40px Georgia, serif";
-  ctx.fillText(
-    oppInn ? `${oppInn.runs}/${oppInn.wickets} (${oppInn.overs})` : "—",
-    965,
-    395,
-  );
+  ctx.fillText(oppScoreText, 965, 395);
 
   // Result headline
   ctx.fillStyle =

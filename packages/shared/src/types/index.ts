@@ -387,7 +387,8 @@ export interface MultiplayerConnectionStatus {
 
 export interface MultiplayerMatchStatePayload {
   matchId: string;
-  matchType: "random" | "rematch";
+  matchType: "random" | "rematch" | "friend";
+  isFriendMatch: boolean;
   rankedEligible: boolean;
   phase: MultiplayerMatchPhase;
   category: string;
@@ -464,6 +465,7 @@ export type FriendRoomStatus =
   | "WAITING_FOR_FRIEND"
   | "CONNECTED"
   | "BOTH_PLAYERS_READY"
+  | "MATCH_STARTING"
   | "CANCELLED"
   | "EXPIRED";
 
@@ -484,5 +486,6 @@ export interface FriendRoomPublicState {
   viewerRole: "host" | "guest" | "preview";
   host: FriendRoomPlayerPublic;
   guest: FriendRoomPlayerPublic | null;
+  matchId: string | null;
   cancellationReason: string | null;
 }

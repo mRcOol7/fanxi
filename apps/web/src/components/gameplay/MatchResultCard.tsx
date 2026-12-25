@@ -16,15 +16,19 @@ import { cn } from "@/utils/cn";
 interface MatchResultCardProps {
   fixture: MatchResultFixture;
   isPractice?: boolean;
+  isFriend?: boolean;
   onPlayAgain?: () => void;
   onRematch?: () => void;
+  onCreateNewRoom?: () => void;
 }
 
 export function MatchResultCard({
   fixture,
   isPractice = false,
+  isFriend = false,
   onPlayAgain,
   onRematch,
+  onCreateNewRoom,
 }: MatchResultCardProps) {
   const [expandedInnings, setExpandedInnings] = useState<Record<string, boolean>>({});
   const [shareStatus, setShareStatus] = useState<string | null>(null);
@@ -47,7 +51,7 @@ export function MatchResultCard({
   const handleShare = async () => {
     setShareStatus("Generating image...");
     try {
-      const blob = await generateMatchResultPng(fixture, { isPractice });
+      const blob = await generateMatchResultPng(fixture, { isPractice, isFriend });
       const file = new File([blob], "fanxi-match-result.png", {
         type: "image/png",
       });
@@ -108,7 +112,11 @@ export function MatchResultCard({
             {badgeLabel}
           </span>
           <span className="text-[#65685F]">
-            {isPractice ? "Practice Match" : "Match Complete"}
+            {isPractice
+              ? "Practice Match"
+              : isFriend
+                ? "Friendly Match"
+                : "Match Complete"}
           </span>
         </div>
 
@@ -149,11 +157,13 @@ export function MatchResultCard({
           </div>
         )}
 
-        {/* Phase 10 / Practice Rating Note */}
+        {/* Phase 10 / Practice / Friend Rating Note */}
         <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">
           {isPractice
             ? "Practice match · Your ratings remain unchanged."
-            : "Rating updates will appear here once ranked play is enabled."}
+            : isFriend
+              ? "Friendly match · Ratings remain unchanged."
+              : "Rating updates will appear here once ranked play is enabled."}
         </p>
       </section>
 
@@ -233,20 +243,30 @@ export function MatchResultCard({
       {/* 4. Result Actions */}
       <section aria-label="Result Actions" className="space-y-2">
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-          <button
-            type="button"
-            disabled={!onPlayAgain}
-            aria-disabled={!onPlayAgain}
-            onClick={onPlayAgain}
-            className={cn(
-              "min-h-[40px] px-3 py-2 text-xs font-medium text-[#FCFAF4]",
-              onPlayAgain
-                ? "bg-[#185440] hover:opacity-95"
-                : "bg-[#185440]/60 cursor-not-allowed",
-            )}
-          >
-            Play Again
-          </button>
+          {isFriend ? (
+            <button
+              type="button"
+              onClick={onCreateNewRoom}
+              className="min-h-[40px] bg-[#185440] px-3 py-2 text-xs font-medium text-[#FCFAF4] hover:opacity-95"
+            >
+              Create New Room
+            </button>
+          ) : (
+            <button
+              type="button"
+              disabled={!onPlayAgain}
+              aria-disabled={!onPlayAgain}
+              onClick={onPlayAgain}
+              className={cn(
+                "min-h-[40px] px-3 py-2 text-xs font-medium text-[#FCFAF4]",
+                onPlayAgain
+                  ? "bg-[#185440] hover:opacity-95"
+                  : "bg-[#185440]/60 cursor-not-allowed",
+              )}
+            >
+              Play Again
+            </button>
+          )}
 
           <button
             type="button"
@@ -307,6 +327,7 @@ function ScorecardTable({
   const [a, b] = rows;
   const teamA = IPL_TEAMS.find((t) => t.id === a.teamId)!;
   const teamB = IPL_TEAMS.find((t) => t.id === b.teamId)!;
+  const sameTeam = teamA.id === teamB.id;
 
   const metrics: Array<{ label: string; valA: string | number; valB: string | number }> = [
     { label: "Runs", valA: a.runs, valB: b.runs },
@@ -337,8 +358,12 @@ function ScorecardTable({
           <thead>
             <tr className="border-b border-[#D6D2C5] bg-[#F5F2E9] text-[#65685F]">
               <th className="px-3 py-2 text-left font-semibold">Metric</th>
-              <th className="px-3 py-2 text-right font-semibold">{teamA.shortName}</th>
-              <th className="px-3 py-2 text-right font-semibold">{teamB.shortName}</th>
+              <th className="px-3 py-2 text-right font-semibold">
+                {sameTeam ? `${teamA.shortName} (You)` : teamA.shortName}
+              </th>
+              <th className="px-3 py-2 text-right font-semibold">
+                {sameTeam ? `${teamB.shortName} (Opp)` : teamB.shortName}
+              </th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#D6D2C5]/70">

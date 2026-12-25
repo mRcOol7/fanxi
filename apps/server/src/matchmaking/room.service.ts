@@ -176,7 +176,8 @@ export interface InternalInningsRecord {
 
 export interface MultiplayerRoomRecord {
   matchId: string;
-  matchType: "random" | "rematch";
+  matchType: "random" | "rematch" | "friend";
+  friendOrigin?: boolean;
   rankedEligible: boolean;
   phase: MultiplayerMatchPhase;
   category: string;
@@ -200,6 +201,7 @@ export interface MultiplayerRoomRecord {
     label: string;
     inningsNumber: 1 | 2;
     superOverRound: number;
+    battingRole?: "A" | "B";
     battingTeamCode: string;
     bowlingTeamCode: string;
     runs: number;
@@ -384,6 +386,7 @@ function summarizeInnings(
     label,
     inningsNumber: inn.number,
     superOverRound: inn.superOverRound,
+    battingRole: inn.battingRole,
     battingTeamCode: teamForRole(room, inn.battingRole),
     bowlingTeamCode: teamForRole(room, inn.bowlingRole),
     runs: inn.runs,
@@ -912,9 +915,15 @@ function aggregateRoleStats(
     strategies.balanced += st.balanced;
     strategies.aggressive += st.aggressive;
 
-    const roleTeam = teamForRole(room, role);
-    if (inn.battingTeamCode === roleTeam) {
-      wicketsLost += inn.wickets;
+    if (inn.battingRole) {
+      if (inn.battingRole === role) {
+        wicketsLost += inn.wickets;
+      }
+    } else {
+      const roleTeam = teamForRole(room, role);
+      if (inn.battingTeamCode === roleTeam) {
+        wicketsLost += inn.wickets;
+      }
     }
   }
 
@@ -1066,7 +1075,8 @@ async function loadCompletedMatchFromDb(
 
 export async function createRoomForMatchedPair(params: {
   matchId: string;
-  matchType?: "random" | "rematch";
+  matchType?: "random" | "rematch" | "friend";
+  friendOrigin?: boolean;
   rankedEligible?: boolean;
   category: string;
   difficultyMode: "Standard" | "Advanced";
@@ -1079,11 +1089,14 @@ export async function createRoomForMatchedPair(params: {
     if (existing) return existing;
 
     const matchType = params.matchType ?? "random";
-    const rankedEligible = params.rankedEligible ?? matchType === "random";
+    const friendOrigin = params.friendOrigin ?? matchType === "friend";
+    const rankedEligible =
+      params.rankedEligible ?? (matchType === "random" && !friendOrigin);
 
     const room: MultiplayerRoomRecord = {
       matchId: params.matchId,
       matchType,
+      friendOrigin,
       rankedEligible,
       phase: "WAITING_FOR_PLAYERS",
       category: params.category,
@@ -1115,6 +1128,44 @@ export async function createRoomForMatchedPair(params: {
     await saveRoom(room);
     return room;
   });
+}
+
+export async function createFriendMatchReservation(params: {
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  host: { playerId: string; teamCode: string };
+  guest: { playerId: string; teamCode: string };
+}): Promise<string> {
+  await ensureRedisConnected();
+  const matchId = `match_${randomUUID()}`;
+
+  await redis
+    .multi()
+    .set(activeMatchPlayerKey(params.host.playerId), matchId, "EX", 300)
+    .set(activeMatchPlayerKey(params.guest.playerId), matchId, "EX", 300)
+    .sadd(ACTIVE_MATCHES_SET_KEY, matchId)
+    .exec();
+
+  await createRoomForMatchedPair({
+    matchId,
+    matchType: "friend",
+    friendOrigin: true,
+    rankedEligible: false,
+    category: params.category,
+    difficultyMode: params.difficultyMode,
+    playerA: {
+      playerId: params.host.playerId,
+      teamCode: params.host.teamCode,
+      rating: 1200,
+    },
+    playerB: {
+      playerId: params.guest.playerId,
+      teamCode: params.guest.teamCode,
+      rating: 1200,
+    },
+  });
+
+  return matchId;
 }
 
 export async function joinAndReadyMatchRoom(
@@ -1751,6 +1802,7 @@ export function toPublicMatchState(
   return {
     matchId: room.matchId,
     matchType: room.matchType ?? "random",
+    isFriendMatch: Boolean(room.friendOrigin || room.matchType === "friend"),
     rankedEligible: room.rankedEligible ?? true,
     phase: room.phase,
     category: room.category,
@@ -1849,6 +1901,15 @@ export function toPublicMatchState(
                   : "Defeat — Connection timeout.";
             } else if (completionReason === "both_disconnected") {
               headline = "Match abandoned — No rating change.";
+            } else if (
+              you.teamCode === opponent.teamCode &&
+              room.finalResult.winnerTeamCode
+            ) {
+              const label = outcomeType === "victory" ? "(You)" : "(Opponent)";
+              headline = headline.replace(
+                `${room.finalResult.winnerTeamCode}`,
+                `${room.finalResult.winnerTeamCode.toUpperCase()} ${label}`,
+              );
             }
 
             return {
@@ -1920,6 +1981,7 @@ async function createAcceptedRematchRoom(
   await createRoomForMatchedPair({
     matchId: newMatchId,
     matchType: "rematch",
+    friendOrigin: Boolean(room.friendOrigin || room.matchType === "friend"),
     rankedEligible: false,
     category: room.category,
     difficultyMode: room.difficultyMode,
