@@ -4,6 +4,7 @@ import type {
   CoinSide,
   MultiplayerDeliveryPublicState,
   MultiplayerInningsPlayerStats,
+  MultiplayerInningsSummary,
   MultiplayerMatchPhase,
   MultiplayerMatchStatePayload,
   MultiplayerOutcomePreset,
@@ -12,6 +13,7 @@ import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
 import {
   calculateDeliveryOutcome,
+  formatOverNotation,
   loadMatchQuestionSet,
   type BattingStrategy,
   type MatchQuestionSet,
@@ -22,6 +24,7 @@ import {
   createPublicDeliveryPayload,
   validateSubmittedAnswer,
   type PlayerDeliveryState,
+  type SelectedMatchQuestion,
 } from "../questions/selection.service";
 
 const ROOM_TTL_SECONDS = 600;
@@ -30,9 +33,12 @@ const TOSS_CALL_DURATION_MS = 5000;
 const COIN_SPIN_DURATION_MS = 1500;
 const BAT_BOWL_DECISION_DURATION_MS = 10000;
 const FIRST_INNINGS_INTRO_MS = 2000;
+const INNINGS_BREAK_MS = 5000;
+const SUPER_OVER_INTRO_MS = 3000;
 const STRATEGY_DURATION_MS = 3000;
-const ANIMATION_LEAD_MS = 150;
-const ANIMATION_IMPACT_MS = 850;
+const ANIMATION_LEAD_MS = 100;
+const BAT_IMPACT_MS = 1520;
+const WICKET_IMPACT_MS = 1600;
 const RESULT_DISPLAY_MS = 2600;
 const DISCONNECT_GRACE_MS = 5000;
 
@@ -110,6 +116,25 @@ interface InternalActiveDelivery {
   revealed: boolean;
 }
 
+export interface InternalInningsRecord {
+  number: 1 | 2;
+  superOverRound: number;
+  maxBalls: number;
+  maxWickets: number;
+  battingRole: "A" | "B";
+  bowlingRole: "A" | "B";
+  runs: number;
+  wickets: number;
+  ballsBowled: number;
+  ballsRemaining: number;
+  wicketsRemaining: number;
+  defensiveLeft: number;
+  target: number | null;
+  deliveries: string[];
+  statsA: MultiplayerInningsPlayerStats;
+  statsB: MultiplayerInningsPlayerStats;
+}
+
 export interface MultiplayerRoomRecord {
   matchId: string;
   phase: MultiplayerMatchPhase;
@@ -128,23 +153,26 @@ export interface MultiplayerRoomRecord {
     decisionDeadlineAtMs: number | null;
     decision: BatBowlChoice | null;
   } | null;
-  innings: {
-    number: 1;
-    battingRole: "A" | "B";
-    bowlingRole: "A" | "B";
-    runs: number;
-    wickets: number;
-    ballsBowled: number;
-    ballsRemaining: number;
-    wicketsRemaining: number;
-    defensiveLeft: number;
-    target: number | null;
-    deliveries: string[];
-    statsA: MultiplayerInningsPlayerStats;
-    statsB: MultiplayerInningsPlayerStats;
-    usedQuestionIds: string[];
-  } | null;
+  normalFirstBattingRole: "A" | "B" | null;
+  innings: InternalInningsRecord | null;
+  completedInnings: Array<
+    MultiplayerInningsSummary & {
+      statsA: MultiplayerInningsPlayerStats;
+      statsB: MultiplayerInningsPlayerStats;
+    }
+  >;
+  usedQuestionIds: string[];
   activeDelivery: InternalActiveDelivery | null;
+  finalResult: {
+    winnerRole: "A" | "B" | null;
+    winnerTeamCode: string | null;
+    headline: string;
+    reason:
+      | "chased_target"
+      | "defended_target"
+      | "super_over_win"
+      | "drawn_after_super_overs";
+  } | null;
   cancellationReason: string | null;
 }
 
@@ -209,6 +237,10 @@ function getPlayerRole(room: MultiplayerRoomRecord, playerId: string): "A" | "B"
   return null;
 }
 
+function teamForRole(room: MultiplayerRoomRecord, role: "A" | "B"): string {
+  return role === "A" ? room.playerA.teamCode : room.playerB.teamCode;
+}
+
 function mapOutcomeToPreset(runs: number, isWicket: boolean): MultiplayerOutcomePreset {
   if (isWicket) return "wicket";
   if (runs === 6) return "six";
@@ -234,6 +266,71 @@ function buildDeliveryCommentary(
   }
   const runText = runs === 1 ? "1 run" : `${runs} runs`;
   return `${stratLabel} shot. ${batText}, ${bowlText}. ${runText}.`;
+}
+
+function createInningsRecord(params: {
+  number: 1 | 2;
+  superOverRound: number;
+  battingRole: "A" | "B";
+  bowlingRole: "A" | "B";
+  target: number | null;
+}): InternalInningsRecord {
+  const isSuperOver = params.superOverRound > 0;
+  const maxBalls = isSuperOver ? 3 : 6;
+  const maxWickets = isSuperOver ? 1 : 2;
+  const defensiveLeft = isSuperOver ? 1 : 2;
+
+  return {
+    number: params.number,
+    superOverRound: params.superOverRound,
+    maxBalls,
+    maxWickets,
+    battingRole: params.battingRole,
+    bowlingRole: params.bowlingRole,
+    runs: 0,
+    wickets: 0,
+    ballsBowled: 0,
+    ballsRemaining: maxBalls,
+    wicketsRemaining: maxWickets,
+    defensiveLeft,
+    target: params.target,
+    deliveries: Array.from({ length: maxBalls }, () => "-"),
+    statsA: emptyPlayerStats(),
+    statsB: emptyPlayerStats(),
+  };
+}
+
+function summarizeInnings(
+  room: MultiplayerRoomRecord,
+  inn: InternalInningsRecord,
+): MultiplayerInningsSummary & {
+  statsA: MultiplayerInningsPlayerStats;
+  statsB: MultiplayerInningsPlayerStats;
+} {
+  const batterStats = inn.battingRole === "A" ? inn.statsA : inn.statsB;
+  const label =
+    inn.superOverRound > 0
+      ? `Super Over ${inn.superOverRound} — ${inn.number === 1 ? "1st" : "2nd"} Innings`
+      : inn.number === 1
+        ? "1st Innings"
+        : "2nd Innings";
+
+  return {
+    label,
+    inningsNumber: inn.number,
+    superOverRound: inn.superOverRound,
+    battingTeamCode: teamForRole(room, inn.battingRole),
+    bowlingTeamCode: teamForRole(room, inn.bowlingRole),
+    runs: inn.runs,
+    wickets: inn.wickets,
+    ballsBowled: inn.ballsBowled,
+    overs: formatOverNotation(inn.ballsBowled),
+    fours: batterStats.fours,
+    sixes: batterStats.sixes,
+    target: inn.target,
+    statsA: { ...inn.statsA },
+    statsB: { ...inn.statsB },
+  };
 }
 
 function resolveCoinFlip(
@@ -268,7 +365,7 @@ async function finalizeTossDecision(
     category: room.category,
     difficultyMode: room.difficultyMode,
     playerIds: [room.playerA.playerId, room.playerB.playerId],
-    includeSuperOverReserve: false,
+    includeSuperOverReserve: true,
   });
   await saveMatchQuestions(room.matchId, questionSet);
 
@@ -278,24 +375,16 @@ async function finalizeTossDecision(
   const bowlingRole = battingRole === "A" ? "B" : "A";
 
   room.toss.decision = choice;
+  room.normalFirstBattingRole = battingRole;
   room.phase = "FIRST_INNINGS_READY";
   room.phaseDeadlineAtMs = now + FIRST_INNINGS_INTRO_MS;
-  room.innings = {
+  room.innings = createInningsRecord({
     number: 1,
+    superOverRound: 0,
     battingRole,
     bowlingRole,
-    runs: 0,
-    wickets: 0,
-    ballsBowled: 0,
-    ballsRemaining: 6,
-    wicketsRemaining: 2,
-    defensiveLeft: 2,
     target: null,
-    deliveries: ["-", "-", "-", "-", "-", "-"],
-    statsA: emptyPlayerStats(),
-    statsB: emptyPlayerStats(),
-    usedQuestionIds: [],
-  };
+  });
   room.activeDelivery = null;
 }
 
@@ -321,6 +410,28 @@ function startStrategySelection(room: MultiplayerRoomRecord, now: number): void 
   };
 }
 
+function getQuestionForCurrentBall(
+  qSet: MatchQuestionSet,
+  inn: InternalInningsRecord,
+  ballNumber: number,
+): SelectedMatchQuestion | undefined {
+  if (inn.superOverRound === 0) {
+    return inn.number === 1
+      ? qSet.normalFirstInnings[ballNumber - 1]
+      : qSet.normalSecondInnings[ballNumber - 1];
+  }
+  const round = qSet.superOverRounds[inn.superOverRound - 1];
+  if (!round) return undefined;
+  return inn.number === 1
+    ? round.firstInnings[ballNumber - 1]
+    : round.secondInnings[ballNumber - 1];
+}
+
+function getQuestionDurationMs(room: MultiplayerRoomRecord): number {
+  if (room.innings && room.innings.superOverRound > 0) return 8000;
+  return room.difficultyMode === "Advanced" ? 15_000 : 10_000;
+}
+
 async function lockStrategyAndDeliverQuestion(
   room: MultiplayerRoomRecord,
   strategy: BattingStrategy,
@@ -339,24 +450,23 @@ async function lockStrategyAndDeliverQuestion(
   }
 
   const qSet = await getMatchQuestions(room.matchId);
-  if (!qSet) {
-    throw new Error("Match question bank unavailable.");
-  }
+  if (!qSet) throw new Error("Match question bank unavailable.");
 
-  const question = qSet.normalFirstInnings[room.activeDelivery.ballNumber - 1];
-  if (!question) {
-    throw new Error("No question available for current ball.");
-  }
+  const question = getQuestionForCurrentBall(
+    qSet,
+    room.innings,
+    room.activeDelivery.ballNumber,
+  );
+  if (!question) throw new Error("No question available for current ball.");
 
   const deliveryId = room.activeDelivery.deliveryId;
   room.activeDelivery.selectedStrategy = chosenStrategy;
   room.activeDelivery.questionA = createDeliveryState(question, deliveryId);
   room.activeDelivery.questionB = createDeliveryState(question, deliveryId);
-  room.innings.usedQuestionIds.push(question.internalQuestionId);
+  room.usedQuestionIds.push(question.internalQuestionId);
 
-  const questionMs = room.difficultyMode === "Advanced" ? 15_000 : 10_000;
   room.phase = "QUESTION_ACTIVE";
-  room.phaseDeadlineAtMs = now + questionMs;
+  room.phaseDeadlineAtMs = now + getQuestionDurationMs(room);
 }
 
 function closeDeliveryAndScheduleAnimation(
@@ -383,7 +493,8 @@ function closeDeliveryAndScheduleAnimation(
   const outcome = calculateDeliveryOutcome(batterCorrect, bowlerCorrect, strategy);
 
   d.animationStartAtMs = now + ANIMATION_LEAD_MS;
-  d.revealAtMs = d.animationStartAtMs + ANIMATION_IMPACT_MS;
+  const impactDelay = outcome.isWicket ? WICKET_IMPACT_MS : BAT_IMPACT_MS;
+  d.revealAtMs = d.animationStartAtMs + impactDelay;
   d.pendingOutcome = {
     runs: outcome.runs,
     isWicket: outcome.isWicket,
@@ -422,8 +533,8 @@ function revealDeliveryResult(room: MultiplayerRoomRecord, now: number): void {
     inn.wickets += 1;
   }
   inn.ballsBowled += 1;
-  inn.ballsRemaining = Math.max(0, 6 - inn.ballsBowled);
-  inn.wicketsRemaining = Math.max(0, 2 - inn.wickets);
+  inn.ballsRemaining = Math.max(0, inn.maxBalls - inn.ballsBowled);
+  inn.wicketsRemaining = Math.max(0, inn.maxWickets - inn.wickets);
   inn.deliveries[d.ballNumber - 1] = out.label;
 
   const batterStats = inn.battingRole === "A" ? inn.statsA : inn.statsB;
@@ -451,11 +562,131 @@ function revealDeliveryResult(room: MultiplayerRoomRecord, now: number): void {
   room.phaseDeadlineAtMs = now + RESULT_DISPLAY_MS;
 }
 
+/**
+ * Pure deterministic transition after a delivery's reading pause finishes.
+ * Handles chase completion, innings break, Super Over progression, and draws.
+ */
+export function evaluateEndOfDeliveryTransition(
+  room: MultiplayerRoomRecord,
+  now: number,
+): boolean {
+  if (!room.innings) return false;
+  const inn = room.innings;
+
+  const targetReached = inn.target !== null && inn.runs >= inn.target;
+  const inningsEnded =
+    targetReached || inn.ballsBowled >= inn.maxBalls || inn.wickets >= inn.maxWickets;
+
+  if (!inningsEnded) {
+    startStrategySelection(room, now);
+    return false;
+  }
+
+  room.completedInnings.push(summarizeInnings(room, inn));
+
+  if (inn.number === 1) {
+    const nextTarget = inn.runs + 1;
+    room.innings = {
+      ...inn,
+      target: nextTarget,
+    };
+    room.activeDelivery = null;
+    room.phase = "INNINGS_BREAK";
+    room.phaseDeadlineAtMs = now + INNINGS_BREAK_MS;
+    return false;
+  }
+
+  // Innings 2 completed (normal or Super Over)
+  const target = inn.target ?? 1;
+  const isSuperOver = inn.superOverRound > 0;
+
+  if (inn.runs >= target) {
+    const winnerRole = inn.battingRole;
+    const winnerTeam = teamForRole(room, winnerRole);
+    const wRem = Math.max(1, inn.maxWickets - inn.wickets);
+    const bRem = Math.max(0, inn.maxBalls - inn.ballsBowled);
+    const headline = isSuperOver
+      ? `${winnerTeam} won Super Over ${inn.superOverRound} by ${wRem} ${wRem === 1 ? "wicket" : "wickets"}.`
+      : bRem > 0
+        ? `${winnerTeam} won by ${wRem} ${wRem === 1 ? "wicket" : "wickets"} with ${bRem} ${bRem === 1 ? "ball" : "balls"} remaining.`
+        : `${winnerTeam} won by ${wRem} ${wRem === 1 ? "wicket" : "wickets"}.`;
+
+    room.finalResult = {
+      winnerRole,
+      winnerTeamCode: winnerTeam,
+      headline,
+      reason: isSuperOver ? "super_over_win" : "chased_target",
+    };
+    room.activeDelivery = null;
+    room.phase = "MATCH_FINISHED";
+    room.phaseDeadlineAtMs = null;
+    return true;
+  }
+
+  if (inn.runs === target - 1) {
+    // Tied scores
+    if (inn.superOverRound < 3) {
+      const nextRound = inn.superOverRound + 1;
+      // First Super Over reverses normal Innings 1 batting order; subsequent alternate
+      const baseFirstBatter = room.normalFirstBattingRole ?? "A";
+      const nextBatter: "A" | "B" =
+        nextRound % 2 === 1
+          ? baseFirstBatter === "A"
+            ? "B"
+            : "A"
+          : baseFirstBatter;
+      const nextBowler: "A" | "B" = nextBatter === "A" ? "B" : "A";
+
+      room.innings = createInningsRecord({
+        number: 1,
+        superOverRound: nextRound,
+        battingRole: nextBatter,
+        bowlingRole: nextBowler,
+        target: null,
+      });
+      room.activeDelivery = null;
+      room.phase = "SUPER_OVER_INTRO";
+      room.phaseDeadlineAtMs = now + SUPER_OVER_INTRO_MS;
+      return false;
+    }
+
+    room.finalResult = {
+      winnerRole: null,
+      winnerTeamCode: null,
+      headline: "Match drawn after 3 tied Super Overs.",
+      reason: "drawn_after_super_overs",
+    };
+    room.activeDelivery = null;
+    room.phase = "MATCH_FINISHED";
+    room.phaseDeadlineAtMs = null;
+    return true;
+  }
+
+  // Defending team won
+  const winnerRole = inn.bowlingRole;
+  const winnerTeam = teamForRole(room, winnerRole);
+  const margin = target - 1 - inn.runs;
+  const headline = isSuperOver
+    ? `${winnerTeam} won Super Over ${inn.superOverRound} by ${margin} ${margin === 1 ? "run" : "runs"}.`
+    : `${winnerTeam} won by ${margin} ${margin === 1 ? "run" : "runs"}.`;
+
+  room.finalResult = {
+    winnerRole,
+    winnerTeamCode: winnerTeam,
+    headline,
+    reason: isSuperOver ? "super_over_win" : "defended_target",
+  };
+  room.activeDelivery = null;
+  room.phase = "MATCH_FINISHED";
+  room.phaseDeadlineAtMs = null;
+  return true;
+}
+
 async function recordPlayedQuestionHistory(room: MultiplayerRoomRecord): Promise<void> {
-  if (!room.innings || room.innings.usedQuestionIds.length === 0) return;
+  if (room.usedQuestionIds.length === 0) return;
   try {
     const rows: Array<{ playerId: string; questionId: string }> = [];
-    for (const qId of room.innings.usedQuestionIds) {
+    for (const qId of room.usedQuestionIds) {
       rows.push({ playerId: room.playerA.playerId, questionId: qId });
       rows.push({ playerId: room.playerB.playerId, questionId: qId });
     }
@@ -487,8 +718,12 @@ export async function createRoomForMatchedPair(params: {
       playerA: { ...params.playerA, ready: false, disconnectedAtMs: null },
       playerB: { ...params.playerB, ready: false, disconnectedAtMs: null },
       toss: null,
+      normalFirstBattingRole: null,
       innings: null,
+      completedInnings: [],
+      usedQuestionIds: [],
       activeDelivery: null,
+      finalResult: null,
       cancellationReason: null,
     };
 
@@ -674,7 +909,7 @@ export async function cancelMatchRoom(
     if (!room) return null;
     const role = getPlayerRole(room, playerId);
     if (!role) throw new Error("You are not a participant in this match.");
-    if (room.phase === "CANCELLED") return room;
+    if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") return room;
 
     room.phase = "CANCELLED";
     room.phaseDeadlineAtMs = null;
@@ -693,7 +928,7 @@ export async function markPlayerDisconnectedInMatch(playerId: string): Promise<v
   await withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
     if (!room) return;
-    if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_COMPLETE") return;
+    if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") return;
     const role = getPlayerRole(room, playerId);
     if (!role) return;
     const target = role === "A" ? room.playerA : room.playerB;
@@ -736,7 +971,7 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return null;
       }
 
-      if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_COMPLETE") {
+      if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") {
         await redis.srem(ROOMS_SET_KEY, matchId);
         return null;
       }
@@ -807,7 +1042,21 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return room;
       }
 
-      if (room.phase === "FIRST_INNINGS_READY") {
+      if (room.phase === "FIRST_INNINGS_READY" || room.phase === "SUPER_OVER_INTRO") {
+        startStrategySelection(room, now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "INNINGS_BREAK" && room.innings) {
+        const prev = room.innings;
+        room.innings = createInningsRecord({
+          number: 2,
+          superOverRound: prev.superOverRound,
+          battingRole: prev.bowlingRole,
+          bowlingRole: prev.battingRole,
+          target: prev.target,
+        });
         startStrategySelection(room, now);
         await saveRoom(room);
         return room;
@@ -831,18 +1080,13 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return room;
       }
 
-      if (room.phase === "DELIVERY_RESULT" && room.innings) {
-        if (room.innings.ballsBowled >= 6 || room.innings.wickets >= 2) {
-          room.innings.target = room.innings.runs + 1;
-          room.phase = "FIRST_INNINGS_COMPLETE";
-          room.phaseDeadlineAtMs = null;
-          await saveRoom(room);
+      if (room.phase === "DELIVERY_RESULT") {
+        const finished = evaluateEndOfDeliveryTransition(room, now);
+        await saveRoom(room);
+        if (finished) {
           await releaseRoomReservations(room);
           void recordPlayedQuestionHistory(room);
-          return room;
         }
-        startStrategySelection(room, now);
-        await saveRoom(room);
         return room;
       }
 
@@ -889,7 +1133,8 @@ export function toPublicMatchState(
     const oppAns = viewerIsA ? d.answerB : d.answerA;
     const viewerTimedOut = viewerIsA ? d.timedOutA : d.timedOutB;
 
-    const showReveal = room.phase === "DELIVERY_RESULT" && d.revealed && d.pendingOutcome && viewerQ;
+    const showReveal =
+      room.phase === "DELIVERY_RESULT" && d.revealed && d.pendingOutcome && viewerQ;
     const showPreset =
       (room.phase === "DELIVERY_ANIMATING" || room.phase === "DELIVERY_RESULT") &&
       d.pendingOutcome;
@@ -898,7 +1143,7 @@ export function toPublicMatchState(
       ballNumber: d.ballNumber,
       selectedStrategy: d.selectedStrategy,
       question: viewerQ ? createPublicDeliveryPayload(viewerQ) : null,
-      maxQuestionSeconds: room.difficultyMode === "Advanced" ? 15 : 10,
+      maxQuestionSeconds: getQuestionDurationMs(room) / 1000,
       youAnswered: viewerAns !== null,
       youLockedTempId: viewerAns?.optionTempId ?? null,
       youTimedOut: viewerTimedOut,
@@ -951,7 +1196,10 @@ export function toPublicMatchState(
       : null,
     innings: room.innings
       ? {
-          number: 1,
+          number: room.innings.number,
+          superOverRound: room.innings.superOverRound,
+          maxBalls: room.innings.maxBalls,
+          maxWickets: room.innings.maxWickets,
           battingTeamCode,
           bowlingTeamCode,
           localRole: room.innings.battingRole === viewerRole ? "batting" : "bowling",
@@ -967,7 +1215,23 @@ export function toPublicMatchState(
           opponentStats: viewerIsA ? room.innings.statsB : room.innings.statsA,
         }
       : null,
+    completedInnings: room.completedInnings.map(
+      ({ statsA: _a, statsB: _b, ...summary }) => summary,
+    ),
     delivery,
+    finalResult: room.finalResult
+      ? {
+          outcomeType:
+            room.finalResult.winnerRole === null
+              ? "draw"
+              : room.finalResult.winnerRole === viewerRole
+                ? "victory"
+                : "defeat",
+          winnerTeamCode: room.finalResult.winnerTeamCode,
+          headline: room.finalResult.headline,
+          reason: room.finalResult.reason,
+        }
+      : null,
     cancellationReason: room.cancellationReason,
   };
 }

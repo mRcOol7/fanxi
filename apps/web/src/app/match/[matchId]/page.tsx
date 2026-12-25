@@ -24,6 +24,7 @@ import { QuestionCard } from "@/components/gameplay/QuestionCard";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { SpriteAnimation } from "@/components/gameplay/SpriteAnimation";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
+import { TeamLogo } from "@/components/TeamLogo";
 import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import { SPRITE_SPECS } from "@/features/gameplay/assets";
 import type { AnswerStatus, PreviewPhase } from "@/features/gameplay/previewFixtures";
@@ -492,8 +493,58 @@ export default function MultiplayerMatchPage({
               </div>
             )}
 
+            {matchState.phase === "INNINGS_BREAK" && matchState.innings && (
+              <div className="space-y-4">
+                <InningsTransitionCard
+                  kind="innings_break"
+                  battingTeamId={matchState.innings.battingTeamCode as TeamId}
+                  bowlingTeamId={matchState.innings.bowlingTeamCode as TeamId}
+                  firstInningsRuns={matchState.innings.runs}
+                  firstInningsWickets={matchState.innings.wickets}
+                  firstInningsOvers={
+                    matchState.innings.ballsBowled === 6
+                      ? "1.0"
+                      : `0.${matchState.innings.ballsBowled}`
+                  }
+                  fours={
+                    matchState.innings.localRole === "batting"
+                      ? matchState.innings.youStats.fours
+                      : matchState.innings.opponentStats.fours
+                  }
+                  sixes={
+                    matchState.innings.localRole === "batting"
+                      ? matchState.innings.youStats.sixes
+                      : matchState.innings.opponentStats.sixes
+                  }
+                  target={matchState.innings.target ?? matchState.innings.runs + 1}
+                  countdownSeconds={remainingSeconds}
+                />
+              </div>
+            )}
+
+            {matchState.phase === "SUPER_OVER_INTRO" && matchState.innings && (
+              <div className="space-y-3">
+                <div className="border border-[#AB422B]/50 bg-[#FCFAF4] px-4 py-2 text-center text-xs font-semibold uppercase tracking-wider text-[#AB422B]">
+                  Super Over {matchState.innings.superOverRound} · Starting in{" "}
+                  <span className="tabular-nums">{remainingSeconds}s</span>
+                </div>
+                <InningsTransitionCard
+                  kind="super_over"
+                  battingTeamId={matchState.innings.battingTeamCode as TeamId}
+                  bowlingTeamId={matchState.innings.bowlingTeamCode as TeamId}
+                />
+              </div>
+            )}
+
             {isGameplayPhase && matchState.innings && (
               <div className="space-y-3">
+                {matchState.innings.superOverRound > 0 && (
+                  <div className="border border-[#AB422B]/40 bg-[#FCFAF4] px-3 py-1.5 text-center text-[11px] font-semibold uppercase tracking-wider text-[#AB422B]">
+                    Super Over {matchState.innings.superOverRound} ·{" "}
+                    {matchState.innings.number === 1 ? "1st" : "2nd"} Innings
+                  </div>
+                )}
+
                 <ScoreboardBar
                   userTeamId={matchState.you.teamCode as TeamId}
                   opponentTeamId={matchState.opponent.teamCode as TeamId}
@@ -501,8 +552,27 @@ export default function MultiplayerMatchPage({
                   runs={matchState.innings.runs}
                   wickets={matchState.innings.wickets}
                   ballsBowled={matchState.innings.ballsBowled}
-                  target={null}
+                  maxBalls={matchState.innings.maxBalls}
+                  target={matchState.innings.target}
                 />
+
+                {matchState.innings.target !== null && (
+                  <div className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-1.5 text-center text-xs text-[#65685F] tabular-nums">
+                    {matchState.innings.runs >= matchState.innings.target
+                      ? `Target achieved (${matchState.innings.target} runs).`
+                      : `Need ${Math.max(0, matchState.innings.target - matchState.innings.runs)} ${
+                          matchState.innings.target - matchState.innings.runs === 1
+                            ? "run"
+                            : "runs"
+                        } from ${matchState.innings.ballsRemaining} ${
+                          matchState.innings.ballsRemaining === 1 ? "ball" : "balls"
+                        } · ${matchState.innings.wicketsRemaining} ${
+                          matchState.innings.wicketsRemaining === 1
+                            ? "wicket"
+                            : "wickets"
+                        } in hand`}
+                  </div>
+                )}
 
                 <CricketGround
                   preset={groundPreset}
@@ -536,72 +606,68 @@ export default function MultiplayerMatchPage({
               </div>
             )}
 
-            {matchState.phase === "FIRST_INNINGS_COMPLETE" && matchState.innings && (
-              <div className="space-y-4">
-                <ScoreboardBar
-                  userTeamId={matchState.you.teamCode as TeamId}
-                  opponentTeamId={matchState.opponent.teamCode as TeamId}
-                  role={matchState.innings.localRole}
-                  runs={matchState.innings.runs}
-                  wickets={matchState.innings.wickets}
-                  ballsBowled={matchState.innings.ballsBowled}
-                  target={null}
-                />
-
-                <DeliveryHistory
-                  deliveries={deliveryBalls}
-                  latestBallIndex={matchState.innings.ballsBowled - 1}
-                />
-
-                <InningsTransitionCard
-                  kind="innings_break"
-                  battingTeamId={matchState.innings.battingTeamCode as TeamId}
-                  bowlingTeamId={matchState.innings.bowlingTeamCode as TeamId}
-                  firstInningsRuns={matchState.innings.runs}
-                  firstInningsWickets={matchState.innings.wickets}
-                  firstInningsOvers={
-                    matchState.innings.ballsBowled === 6
-                      ? "1.0"
-                      : `0.${matchState.innings.ballsBowled}`
-                  }
-                  fours={
-                    matchState.innings.localRole === "batting"
-                      ? matchState.innings.youStats.fours
-                      : matchState.innings.opponentStats.fours
-                  }
-                  sixes={
-                    matchState.innings.localRole === "batting"
-                      ? matchState.innings.youStats.sixes
-                      : matchState.innings.opponentStats.sixes
-                  }
-                  target={matchState.innings.target ?? matchState.innings.runs + 1}
-                  countdownSeconds={0}
-                />
-
-                <div className="border border-[#D6D2C5] bg-[#FCFAF4] p-4 text-center space-y-3">
-                  <p className="text-xs text-[#65685F]">
-                    First innings complete. Target to chase:{" "}
-                    <strong className="text-[#185440]">
-                      {matchState.innings.target ?? matchState.innings.runs + 1} runs
-                    </strong>
-                    . Second innings and match completion arrive in Phase 8.4.
-                  </p>
-                  <div className="flex items-center justify-center gap-2">
-                    <Link
-                      href="/play"
-                      className="bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
-                    >
-                      Play Another Match
-                    </Link>
-                    <Link
-                      href="/"
-                      className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
-                    >
-                      Home
-                    </Link>
-                  </div>
+            {matchState.phase === "MATCH_FINISHED" && matchState.finalResult && (
+              <section
+                aria-label="Match Result"
+                className="border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-4 text-center"
+              >
+                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
+                  {matchState.finalResult.outcomeType === "victory"
+                    ? "Victory"
+                    : matchState.finalResult.outcomeType === "defeat"
+                      ? "Defeat"
+                      : "Match Drawn"}
                 </div>
-              </div>
+
+                {matchState.finalResult.winnerTeamCode && (
+                  <div className="flex justify-center">
+                    <TeamLogo
+                      team={
+                        IPL_TEAMS.find(
+                          (t) => t.id === (matchState.finalResult!.winnerTeamCode as TeamId),
+                        ) ?? IPL_TEAMS[0]!
+                      }
+                      size="lg"
+                      fallbackMode="monogram"
+                    />
+                  </div>
+                )}
+
+                <h1 className="font-editorial text-xl font-bold text-[#20251F]">
+                  {matchState.finalResult.headline}
+                </h1>
+
+                <div className="space-y-1.5 border-y border-[#D6D2C5] py-3 text-xs text-[#20251F] tabular-nums">
+                  {matchState.completedInnings.map((inn, idx) => (
+                    <div
+                      key={`${inn.label}-${idx}`}
+                      className="flex items-center justify-between px-2"
+                    >
+                      <span className="text-[#65685F]">
+                        {inn.label} ({inn.battingTeamCode})
+                      </span>
+                      <span className="font-semibold">
+                        {inn.runs}/{inn.wickets} ({inn.overs} ov)
+                      </span>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="flex items-center justify-center gap-2 pt-1">
+                  <Link
+                    href="/play"
+                    className="bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
+                  >
+                    Play Again
+                  </Link>
+                  <Link
+                    href="/"
+                    className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
+                  >
+                    Home
+                  </Link>
+                </div>
+              </section>
             )}
           </>
         )}

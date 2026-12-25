@@ -13,6 +13,7 @@ interface ScoreboardBarProps {
   runs: number;
   wickets: number;
   ballsBowled: number;
+  maxBalls?: number;
   target: number | null;
 }
 
@@ -23,13 +24,14 @@ export function ScoreboardBar({
   runs,
   wickets,
   ballsBowled,
+  maxBalls = 6,
   target,
 }: ScoreboardBarProps) {
   const userTeam = IPL_TEAMS.find((t) => t.id === userTeamId) ?? IPL_TEAMS[0]!;
   const opponentTeam =
     IPL_TEAMS.find((t) => t.id === opponentTeamId) ?? IPL_TEAMS[1]!;
 
-  const ballsRemaining = Math.max(0, 6 - ballsBowled);
+  const ballsRemaining = Math.max(0, maxBalls - ballsBowled);
   const overNotation = ballsBowled === 6 ? "1.0" : `0.${ballsBowled}`;
   const requiredRuns = target !== null ? Math.max(0, target - runs) : null;
 

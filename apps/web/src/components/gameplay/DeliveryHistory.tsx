@@ -17,7 +17,14 @@ export function DeliveryHistory({
       <span className="text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
         Over
       </span>
-      <div className="grid flex-1 grid-cols-6 gap-1.5 sm:max-w-xs">
+      <div
+        className={cn(
+          "grid flex-1 gap-1.5",
+          deliveries.length === 3
+            ? "grid-cols-3 sm:max-w-[160px]"
+            : "grid-cols-6 sm:max-w-xs",
+        )}
+      >
         {deliveries.map((ball, idx) => {
           const isWicket = ball.label === "W";
           const isBoundary = ball.label === "4" || ball.label === "6";

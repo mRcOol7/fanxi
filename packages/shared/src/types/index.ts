@@ -274,12 +274,29 @@ export type MultiplayerMatchPhase =
   | "COIN_SPIN"
   | "BAT_BOWL_DECISION"
   | "FIRST_INNINGS_READY"
+  | "INNINGS_BREAK"
+  | "SUPER_OVER_INTRO"
   | "STRATEGY_SELECTION"
   | "QUESTION_ACTIVE"
   | "DELIVERY_ANIMATING"
   | "DELIVERY_RESULT"
-  | "FIRST_INNINGS_COMPLETE"
+  | "MATCH_FINISHED"
   | "CANCELLED";
+
+export interface MultiplayerInningsSummary {
+  label: string;
+  inningsNumber: 1 | 2;
+  superOverRound: number;
+  battingTeamCode: string;
+  bowlingTeamCode: string;
+  runs: number;
+  wickets: number;
+  ballsBowled: number;
+  overs: string;
+  fours: number;
+  sixes: number;
+  target: number | null;
+}
 
 export type MultiplayerOutcomePreset =
   | "dot"
@@ -360,7 +377,10 @@ export interface MultiplayerMatchStatePayload {
     decision: BatBowlChoice | null;
   } | null;
   innings: {
-    number: 1;
+    number: 1 | 2;
+    superOverRound: number;
+    maxBalls: number;
+    maxWickets: number;
     battingTeamCode: string;
     bowlingTeamCode: string;
     localRole: "batting" | "bowling";
@@ -375,6 +395,17 @@ export interface MultiplayerMatchStatePayload {
     youStats: MultiplayerInningsPlayerStats;
     opponentStats: MultiplayerInningsPlayerStats;
   } | null;
+  completedInnings: MultiplayerInningsSummary[];
   delivery: MultiplayerDeliveryPublicState | null;
+  finalResult: {
+    outcomeType: "victory" | "defeat" | "draw";
+    winnerTeamCode: string | null;
+    headline: string;
+    reason:
+      | "chased_target"
+      | "defended_target"
+      | "super_over_win"
+      | "drawn_after_super_overs";
+  } | null;
   cancellationReason: string | null;
 }
