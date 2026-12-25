@@ -24,6 +24,8 @@ import {
   joinAndReadyMatchRoom,
   markPlayerDisconnectedInMatch,
   markPlayerReconnectedInMatch,
+  selectBattingStrategy,
+  submitDeliveryAnswer,
   submitTossCall,
   submitTossDecision,
   tickActiveMatchRooms,
@@ -68,6 +70,17 @@ const tossCallSchema = z.object({
 const tossDecisionSchema = z.object({
   matchId: z.string().trim().min(1).max(80),
   choice: z.enum(["bat", "bowl"]),
+});
+
+const selectStrategySchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+  strategy: z.enum(["defensive", "balanced", "aggressive"]),
+});
+
+const submitAnswerSchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+  deliveryId: z.string().trim().min(1).max(60),
+  optionTempId: z.string().trim().min(1).max(60),
 });
 
 let ioInstance: TypedSocketServer | null = null;
@@ -457,6 +470,75 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
         socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
           code: "TOSS_DECISION_FAILED",
           message: err instanceof Error ? err.message : "Could not submit decision.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.SELECT_STRATEGY, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+
+      const parsed = selectStrategySchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid batting strategy.",
+        });
+        return;
+      }
+
+      try {
+        const room = await selectBattingStrategy(
+          parsed.data.matchId,
+          socket.data.playerId,
+          parsed.data.strategy,
+        );
+        emitMatchStateToParticipants(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "STRATEGY_FAILED",
+          message: err instanceof Error ? err.message : "Could not lock strategy.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.SUBMIT_ANSWER, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "UNAUTHORIZED",
+          message: "Authenticated session required.",
+        });
+        return;
+      }
+
+      const parsed = submitAnswerSchema.safeParse(rawPayload);
+      if (!parsed.success) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "INVALID_PAYLOAD",
+          message: "Invalid answer submission.",
+        });
+        return;
+      }
+
+      try {
+        const room = await submitDeliveryAnswer(
+          parsed.data.matchId,
+          socket.data.playerId,
+          parsed.data.deliveryId,
+          parsed.data.optionTempId,
+        );
+        emitMatchStateToParticipants(room);
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "ANSWER_FAILED",
+          message: err instanceof Error ? err.message : "Could not submit answer.",
         });
       }
     });

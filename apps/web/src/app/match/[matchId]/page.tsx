@@ -1,9 +1,9 @@
 "use client";
 
-import { use, useEffect, useRef, useState } from "react";
+import { use, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, Volume2, VolumeX } from "lucide-react";
 import {
   APP_NAME,
   SOCKET_EVENTS,
@@ -13,15 +13,24 @@ import {
   type PresenceSnapshot,
 } from "@fanxi/shared";
 import { CoinTossOverlay } from "@/components/gameplay/CoinTossOverlay";
+import {
+  CricketGround,
+  type GroundAnimationPreset,
+} from "@/components/gameplay/CricketGround";
+import { DeliveryHistory } from "@/components/gameplay/DeliveryHistory";
 import { InningsTransitionCard } from "@/components/gameplay/InningsTransitionCard";
 import { MatchIntroCard } from "@/components/gameplay/MatchIntroCard";
+import { QuestionCard } from "@/components/gameplay/QuestionCard";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { SpriteAnimation } from "@/components/gameplay/SpriteAnimation";
-import type { TeamId } from "@/config/teams";
+import { StrategySelector } from "@/components/gameplay/StrategySelector";
+import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import { SPRITE_SPECS } from "@/features/gameplay/assets";
-import { initAnonymousSession } from "@/services/player.service";
+import type { AnswerStatus, PreviewPhase } from "@/features/gameplay/previewFixtures";
+import { initAnonymousSession, savePlayerPreferences } from "@/services/player.service";
 import { createSocketClient, type FanXISocket } from "@/services/socket.service";
 import { soundManager } from "@/services/sound.service";
+import type { PublicStrategy } from "@/utils/calculators";
 
 export default function MultiplayerMatchPage({
   params,
@@ -38,10 +47,13 @@ export default function MultiplayerMatchPage({
   const [remainingSeconds, setRemainingSeconds] = useState<number>(0);
   const [selectedSide, setSelectedSide] = useState<CoinSide>("heads");
   const [selectedBatBowl, setSelectedBatBowl] = useState<BatBowlChoice>("bat");
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const [csrfToken, setCsrfToken] = useState<string>("");
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<FanXISocket | null>(null);
   const serverOffsetMsRef = useRef<number>(0);
+  const lastSoundDeliveryRef = useRef<string | null>(null);
 
   useEffect(() => {
     soundManager.preload();
@@ -59,6 +71,8 @@ export default function MultiplayerMatchPage({
         const session = await initAnonymousSession();
         if (!active) return;
 
+        setSoundEnabled(session.preferences.soundEnabled);
+        setCsrfToken(session.csrfToken);
         soundManager.setEnabled(session.preferences.soundEnabled);
 
         const socket = createSocketClient();
@@ -147,6 +161,57 @@ export default function MultiplayerMatchPage({
     return () => window.clearInterval(timer);
   }, [matchState?.phaseDeadlineAtMs, matchState?.phase]);
 
+  // Countdown tick sound during final 3 seconds of active question
+  useEffect(() => {
+    if (
+      matchState?.phase === "QUESTION_ACTIVE" &&
+      matchState.delivery?.question &&
+      !matchState.delivery.youAnswered &&
+      remainingSeconds > 0 &&
+      remainingSeconds <= 3
+    ) {
+      soundManager.play(
+        "tick",
+        `tick:${matchState.delivery.question.deliveryId}:${remainingSeconds}`,
+      );
+    }
+  }, [
+    matchState?.phase,
+    matchState?.delivery?.question?.deliveryId,
+    matchState?.delivery?.youAnswered,
+    remainingSeconds,
+  ]);
+
+  // Play outcome celebration/wicket sound once when reveal arrives
+  useEffect(() => {
+    const rev = matchState?.delivery?.reveal;
+    const deliveryId = matchState?.delivery?.question?.deliveryId;
+    if (
+      matchState?.phase === "DELIVERY_RESULT" &&
+      rev &&
+      deliveryId &&
+      lastSoundDeliveryRef.current !== deliveryId
+    ) {
+      lastSoundDeliveryRef.current = deliveryId;
+      if (rev.isWicket) {
+        soundManager.play("wicket", `wicket:${deliveryId}`);
+      } else if (rev.runs === 6) {
+        soundManager.play("crowdSix", `six:${deliveryId}`);
+      } else if (rev.runs === 4) {
+        soundManager.play("crowdFour", `four:${deliveryId}`);
+      }
+    }
+  }, [matchState?.phase, matchState?.delivery]);
+
+  const handleToggleSound = () => {
+    const next = !soundEnabled;
+    setSoundEnabled(next);
+    soundManager.setEnabled(next);
+    if (csrfToken) {
+      void savePlayerPreferences({ soundEnabled: next }, csrfToken).catch(() => {});
+    }
+  };
+
   const handleTossCall = (side: CoinSide) => {
     setSelectedSide(side);
     socketRef.current?.emit(SOCKET_EVENTS.TOSS_CALL, { matchId, side });
@@ -157,16 +222,104 @@ export default function MultiplayerMatchPage({
     socketRef.current?.emit(SOCKET_EVENTS.TOSS_DECISION, { matchId, choice });
   };
 
+  const handleSelectStrategy = (strategy: PublicStrategy) => {
+    socketRef.current?.emit(SOCKET_EVENTS.SELECT_STRATEGY, { matchId, strategy });
+  };
+
+  const handleSelectOptionIndex = (idx: number) => {
+    const q = matchState?.delivery?.question;
+    const opt = q?.options[idx];
+    if (!q || !opt) return;
+    socketRef.current?.emit(SOCKET_EVENTS.SUBMIT_ANSWER, {
+      matchId,
+      deliveryId: q.deliveryId,
+      optionTempId: opt.tempId,
+    });
+  };
+
   const handleLeaveMatch = () => {
     socketRef.current?.emit(SOCKET_EVENTS.LEAVE_MATCH, { matchId });
     router.push("/");
   };
 
+  const deliveryBalls = useMemo(() => {
+    const list = matchState?.innings?.deliveries ?? ["-", "-", "-", "-", "-", "-"];
+    return list.map((label, i) => ({ ballNumber: i + 1, label }));
+  }, [matchState?.innings?.deliveries]);
+
   const isCancelled = matchState?.phase === "CANCELLED";
+  const isGameplayPhase =
+    matchState?.phase === "STRATEGY_SELECTION" ||
+    matchState?.phase === "QUESTION_ACTIVE" ||
+    matchState?.phase === "DELIVERY_ANIMATING" ||
+    matchState?.phase === "DELIVERY_RESULT";
+
+  const opponentTeam = IPL_TEAMS.find(
+    (t) => t.id === (matchState?.opponent.teamCode as TeamId),
+  );
+
+  // Map server state into QuestionCard props cleanly
+  const questionCardProps = useMemo(() => {
+    const d = matchState?.delivery;
+    const q = d?.question;
+    if (!d) return null;
+
+    let phase: PreviewPhase = "strategy_selection";
+    if (matchState?.phase === "QUESTION_ACTIVE") phase = "question_active";
+    else if (matchState?.phase === "DELIVERY_ANIMATING") phase = "answer_locked";
+    else if (matchState?.phase === "DELIVERY_RESULT") phase = "delivery_result";
+
+    let answerStatus: AnswerStatus = "thinking";
+    if (matchState?.phase === "DELIVERY_RESULT" && d.reveal) {
+      answerStatus = "answer_revealed";
+    } else if (matchState?.phase === "DELIVERY_ANIMATING") {
+      answerStatus = d.youTimedOut ? "timeout" : "both_answered";
+    } else if (d.youAnswered && d.opponentAnswered) {
+      answerStatus = "both_answered";
+    } else if (d.youAnswered && !d.opponentAnswered) {
+      answerStatus = "waiting_for_opponent";
+    } else if (d.youTimedOut) {
+      answerStatus = "timeout";
+    }
+
+    const options = q ? q.options.map((o) => o.text) : [];
+    const lockedOptionIndex =
+      q && d.youLockedTempId
+        ? q.options.findIndex((o) => o.tempId === d.youLockedTempId)
+        : -1;
+    const correctIndex =
+      q && d.reveal
+        ? q.options.findIndex((o) => o.tempId === d.reveal!.correctOptionTempId)
+        : -1;
+
+    return {
+      category: q?.category ?? matchState?.category ?? "Mixed",
+      countdownSeconds: remainingSeconds,
+      maxCountdownSeconds: d.maxQuestionSeconds,
+      showTimer: matchState?.phase === "QUESTION_ACTIVE",
+      questionText: q?.questionText ?? "",
+      options,
+      correctIndex,
+      explanation: d.reveal?.explanation ?? "",
+      phase,
+      answerStatus,
+      lockedOptionIndex: lockedOptionIndex >= 0 ? lockedOptionIndex : null,
+      opponentAnswered: d.opponentAnswered,
+      resultSummary: d.reveal?.commentary ?? "",
+    };
+  }, [matchState, remainingSeconds]);
+
+  const groundPreset: GroundAnimationPreset =
+    matchState?.phase === "DELIVERY_ANIMATING" ||
+    matchState?.phase === "DELIVERY_RESULT"
+      ? (matchState.delivery?.outcomePreset ?? "idle")
+      : "idle";
+
+  const groundTriggerKey = matchState?.delivery?.animationStartAtMs ?? 0;
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-4">
+      <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-3">
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
           <button
             type="button"
@@ -177,9 +330,23 @@ export default function MultiplayerMatchPage({
             <span>{APP_NAME}</span>
           </button>
 
-          <span className="text-[#65685F] tabular-nums">
-            {presence ? `${presence.onlinePlayers} online` : "Connected"}
-          </span>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
+              className="text-[#65685F] hover:text-[#20251F]"
+            >
+              {soundEnabled ? (
+                <Volume2 className="h-4 w-4" />
+              ) : (
+                <VolumeX className="h-4 w-4" />
+              )}
+            </button>
+            <span className="text-[#65685F] tabular-nums">
+              {presence ? `${presence.onlinePlayers} online` : "Connected"}
+            </span>
+          </div>
         </header>
 
         {(error || isCancelled) && (
@@ -313,7 +480,7 @@ export default function MultiplayerMatchPage({
                   role={matchState.innings.localRole}
                   runs={matchState.innings.runs}
                   wickets={matchState.innings.wickets}
-                  ballsBowled={0}
+                  ballsBowled={matchState.innings.ballsBowled}
                   target={null}
                 />
 
@@ -322,21 +489,116 @@ export default function MultiplayerMatchPage({
                   battingTeamId={matchState.innings.battingTeamCode as TeamId}
                   bowlingTeamId={matchState.innings.bowlingTeamCode as TeamId}
                 />
+              </div>
+            )}
+
+            {isGameplayPhase && matchState.innings && (
+              <div className="space-y-3">
+                <ScoreboardBar
+                  userTeamId={matchState.you.teamCode as TeamId}
+                  opponentTeamId={matchState.opponent.teamCode as TeamId}
+                  role={matchState.innings.localRole}
+                  runs={matchState.innings.runs}
+                  wickets={matchState.innings.wickets}
+                  ballsBowled={matchState.innings.ballsBowled}
+                  target={null}
+                />
+
+                <CricketGround
+                  preset={groundPreset}
+                  triggerKey={groundTriggerKey}
+                />
+
+                <DeliveryHistory
+                  deliveries={deliveryBalls}
+                  latestBallIndex={matchState.innings.ballsBowled - 1}
+                />
+
+                <StrategySelector
+                  role={matchState.innings.localRole}
+                  opponentShortName={opponentTeam?.shortName ?? matchState.opponent.teamCode}
+                  selectedStrategy={
+                    matchState.delivery?.selectedStrategy ?? "balanced"
+                  }
+                  defensiveLeft={matchState.innings.defensiveLeft}
+                  timerSeconds={remainingSeconds}
+                  showTimer={matchState.phase === "STRATEGY_SELECTION"}
+                  disabled={matchState.phase !== "STRATEGY_SELECTION"}
+                  onSelectStrategy={handleSelectStrategy}
+                />
+
+                {questionCardProps && (
+                  <QuestionCard
+                    {...questionCardProps}
+                    onSelectOption={handleSelectOptionIndex}
+                  />
+                )}
+              </div>
+            )}
+
+            {matchState.phase === "FIRST_INNINGS_COMPLETE" && matchState.innings && (
+              <div className="space-y-4">
+                <ScoreboardBar
+                  userTeamId={matchState.you.teamCode as TeamId}
+                  opponentTeamId={matchState.opponent.teamCode as TeamId}
+                  role={matchState.innings.localRole}
+                  runs={matchState.innings.runs}
+                  wickets={matchState.innings.wickets}
+                  ballsBowled={matchState.innings.ballsBowled}
+                  target={null}
+                />
+
+                <DeliveryHistory
+                  deliveries={deliveryBalls}
+                  latestBallIndex={matchState.innings.ballsBowled - 1}
+                />
+
+                <InningsTransitionCard
+                  kind="innings_break"
+                  battingTeamId={matchState.innings.battingTeamCode as TeamId}
+                  bowlingTeamId={matchState.innings.bowlingTeamCode as TeamId}
+                  firstInningsRuns={matchState.innings.runs}
+                  firstInningsWickets={matchState.innings.wickets}
+                  firstInningsOvers={
+                    matchState.innings.ballsBowled === 6
+                      ? "1.0"
+                      : `0.${matchState.innings.ballsBowled}`
+                  }
+                  fours={
+                    matchState.innings.localRole === "batting"
+                      ? matchState.innings.youStats.fours
+                      : matchState.innings.opponentStats.fours
+                  }
+                  sixes={
+                    matchState.innings.localRole === "batting"
+                      ? matchState.innings.youStats.sixes
+                      : matchState.innings.opponentStats.sixes
+                  }
+                  target={matchState.innings.target ?? matchState.innings.runs + 1}
+                  countdownSeconds={0}
+                />
 
                 <div className="border border-[#D6D2C5] bg-[#FCFAF4] p-4 text-center space-y-3">
                   <p className="text-xs text-[#65685F]">
-                    First innings ready ({matchState.category} ·{" "}
-                    {matchState.difficultyMode}). Live question delivery begins in
-                    Phase 8.3.
+                    First innings complete. Target to chase:{" "}
+                    <strong className="text-[#185440]">
+                      {matchState.innings.target ?? matchState.innings.runs + 1} runs
+                    </strong>
+                    . Second innings and match completion arrive in Phase 8.4.
                   </p>
                   <div className="flex items-center justify-center gap-2">
-                    <button
-                      type="button"
-                      onClick={handleLeaveMatch}
-                      className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F] hover:border-[#20251F]"
+                    <Link
+                      href="/play"
+                      className="bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
                     >
-                      Leave Match
-                    </button>
+                      Play Another Match
+                    </Link>
+                    <Link
+                      href="/"
+                      className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
+                    >
+                      Home
+                    </Link>
                   </div>
                 </div>
               </div>

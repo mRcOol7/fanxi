@@ -274,7 +274,62 @@ export type MultiplayerMatchPhase =
   | "COIN_SPIN"
   | "BAT_BOWL_DECISION"
   | "FIRST_INNINGS_READY"
+  | "STRATEGY_SELECTION"
+  | "QUESTION_ACTIVE"
+  | "DELIVERY_ANIMATING"
+  | "DELIVERY_RESULT"
+  | "FIRST_INNINGS_COMPLETE"
   | "CANCELLED";
+
+export type MultiplayerOutcomePreset =
+  | "dot"
+  | "single"
+  | "double"
+  | "triple"
+  | "four"
+  | "six"
+  | "wicket";
+
+export interface MultiplayerInningsPlayerStats {
+  runs: number;
+  ballsFaced: number;
+  fours: number;
+  sixes: number;
+  dotBalls: number;
+  wicketsTaken: number;
+  runsConceded: number;
+  ballsBowled: number;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  timeouts: number;
+}
+
+export interface MultiplayerDeliveryPublicState {
+  ballNumber: number;
+  selectedStrategy: "defensive" | "balanced" | "aggressive" | null;
+  question: PublicDeliveryPayload | null;
+  maxQuestionSeconds: number;
+  youAnswered: boolean;
+  youLockedTempId: string | null;
+  youTimedOut: boolean;
+  opponentAnswered: boolean;
+  animationStartAtMs: number | null;
+  revealAtMs: number | null;
+  outcomePreset: MultiplayerOutcomePreset | null;
+  reveal: {
+    runs: number;
+    isWicket: boolean;
+    label: string;
+    batterCorrect: boolean;
+    bowlerCorrect: boolean;
+    batterTimedOut: boolean;
+    bowlerTimedOut: boolean;
+    correctOptionTempId: string;
+    correctAnswerText: string;
+    explanation: string | null;
+    commentary: string;
+  } | null;
+}
 
 export interface MultiplayerMatchStatePayload {
   matchId: string;
@@ -311,8 +366,15 @@ export interface MultiplayerMatchStatePayload {
     localRole: "batting" | "bowling";
     runs: number;
     wickets: number;
+    ballsBowled: number;
     ballsRemaining: number;
     wicketsRemaining: number;
+    defensiveLeft: number;
+    target: number | null;
+    deliveries: string[];
+    youStats: MultiplayerInningsPlayerStats;
+    opponentStats: MultiplayerInningsPlayerStats;
   } | null;
+  delivery: MultiplayerDeliveryPublicState | null;
   cancellationReason: string | null;
 }

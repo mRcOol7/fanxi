@@ -1,17 +1,39 @@
-import { randomInt } from "crypto";
+import { randomBytes, randomInt } from "crypto";
 import type {
   BatBowlChoice,
   CoinSide,
+  MultiplayerDeliveryPublicState,
+  MultiplayerInningsPlayerStats,
   MultiplayerMatchPhase,
   MultiplayerMatchStatePayload,
+  MultiplayerOutcomePreset,
 } from "@fanxi/shared";
+import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
+import {
+  calculateDeliveryOutcome,
+  loadMatchQuestionSet,
+  type BattingStrategy,
+  type MatchQuestionSet,
+} from "../game-engine";
+import {
+  createDeliveryRevealPayload,
+  createDeliveryState,
+  createPublicDeliveryPayload,
+  validateSubmittedAnswer,
+  type PlayerDeliveryState,
+} from "../questions/selection.service";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
 const TOSS_CALL_DURATION_MS = 5000;
 const COIN_SPIN_DURATION_MS = 1500;
 const BAT_BOWL_DECISION_DURATION_MS = 10000;
+const FIRST_INNINGS_INTRO_MS = 2000;
+const STRATEGY_DURATION_MS = 3000;
+const ANIMATION_LEAD_MS = 150;
+const ANIMATION_IMPACT_MS = 850;
+const RESULT_DISPLAY_MS = 2600;
 const DISCONNECT_GRACE_MS = 5000;
 
 const ROOMS_SET_KEY = "fanxi:mm:rooms";
@@ -19,6 +41,10 @@ const ACTIVE_MATCHES_SET_KEY = "fanxi:active_matches";
 
 function roomKey(matchId: string): string {
   return `fanxi:mm:room:${matchId}`;
+}
+
+function questionsKey(matchId: string): string {
+  return `fanxi:mm:questions:${matchId}`;
 }
 
 function activeMatchPlayerKey(playerId: string): string {
@@ -29,12 +55,59 @@ function matchRecordKey(matchId: string): string {
   return `fanxi:mm:match:${matchId}`;
 }
 
+function emptyPlayerStats(): MultiplayerInningsPlayerStats {
+  return {
+    runs: 0,
+    ballsFaced: 0,
+    fours: 0,
+    sixes: 0,
+    dotBalls: 0,
+    wicketsTaken: 0,
+    runsConceded: 0,
+    ballsBowled: 0,
+    correctAnswers: 0,
+    incorrectAnswers: 0,
+    timeouts: 0,
+  };
+}
+
 export interface RoomPlayer {
   playerId: string;
   teamCode: string;
   rating: number;
   ready: boolean;
   disconnectedAtMs: number | null;
+}
+
+interface InternalPendingOutcome {
+  runs: number;
+  isWicket: boolean;
+  isBoundary: boolean;
+  isSix: boolean;
+  isDot: boolean;
+  label: string;
+  preset: MultiplayerOutcomePreset;
+  batterCorrect: boolean;
+  bowlerCorrect: boolean;
+  batterTimedOut: boolean;
+  bowlerTimedOut: boolean;
+  commentary: string;
+}
+
+interface InternalActiveDelivery {
+  deliveryId: string;
+  ballNumber: number;
+  selectedStrategy: BattingStrategy | null;
+  questionA: PlayerDeliveryState | null;
+  questionB: PlayerDeliveryState | null;
+  answerA: { optionTempId: string; isCorrect: boolean } | null;
+  answerB: { optionTempId: string; isCorrect: boolean } | null;
+  timedOutA: boolean;
+  timedOutB: boolean;
+  animationStartAtMs: number | null;
+  revealAtMs: number | null;
+  pendingOutcome: InternalPendingOutcome | null;
+  revealed: boolean;
 }
 
 export interface MultiplayerRoomRecord {
@@ -61,13 +134,20 @@ export interface MultiplayerRoomRecord {
     bowlingRole: "A" | "B";
     runs: number;
     wickets: number;
+    ballsBowled: number;
     ballsRemaining: number;
     wicketsRemaining: number;
+    defensiveLeft: number;
+    target: number | null;
+    deliveries: string[];
+    statsA: MultiplayerInningsPlayerStats;
+    statsB: MultiplayerInningsPlayerStats;
+    usedQuestionIds: string[];
   } | null;
+  activeDelivery: InternalActiveDelivery | null;
   cancellationReason: string | null;
 }
 
-// Per-match in-process lock to serialize transitions & prevent duplicate tosses
 const matchLocks = new Map<string, Promise<unknown>>();
 
 async function withMatchLock<T>(matchId: string, fn: () => Promise<T>): Promise<T> {
@@ -98,12 +178,26 @@ async function saveRoom(room: MultiplayerRoomRecord): Promise<void> {
     .exec();
 }
 
+async function getMatchQuestions(matchId: string): Promise<MatchQuestionSet | null> {
+  const raw = await redis.get(questionsKey(matchId));
+  if (!raw) return null;
+  return JSON.parse(raw) as MatchQuestionSet;
+}
+
+async function saveMatchQuestions(
+  matchId: string,
+  set: MatchQuestionSet,
+): Promise<void> {
+  await redis.set(questionsKey(matchId), JSON.stringify(set), "EX", ROOM_TTL_SECONDS);
+}
+
 async function releaseRoomReservations(room: MultiplayerRoomRecord): Promise<void> {
   await redis
     .multi()
     .del(activeMatchPlayerKey(room.playerA.playerId))
     .del(activeMatchPlayerKey(room.playerB.playerId))
     .del(matchRecordKey(room.matchId))
+    .del(questionsKey(room.matchId))
     .srem(ACTIVE_MATCHES_SET_KEY, room.matchId)
     .srem(ROOMS_SET_KEY, room.matchId)
     .exec();
@@ -113,6 +207,33 @@ function getPlayerRole(room: MultiplayerRoomRecord, playerId: string): "A" | "B"
   if (room.playerA.playerId === playerId) return "A";
   if (room.playerB.playerId === playerId) return "B";
   return null;
+}
+
+function mapOutcomeToPreset(runs: number, isWicket: boolean): MultiplayerOutcomePreset {
+  if (isWicket) return "wicket";
+  if (runs === 6) return "six";
+  if (runs === 4) return "four";
+  if (runs === 3) return "triple";
+  if (runs === 2) return "double";
+  if (runs === 1) return "single";
+  return "dot";
+}
+
+function buildDeliveryCommentary(
+  strategy: BattingStrategy,
+  batterCorrect: boolean,
+  bowlerCorrect: boolean,
+  runs: number,
+  isWicket: boolean,
+): string {
+  const stratLabel = strategy.charAt(0).toUpperCase() + strategy.slice(1);
+  const batText = batterCorrect ? "batter correct" : "batter wrong";
+  const bowlText = bowlerCorrect ? "bowler correct" : "bowler wrong";
+  if (isWicket) {
+    return `${stratLabel} shot. ${batText}, ${bowlText}. WICKET!`;
+  }
+  const runText = runs === 1 ? "1 run" : `${runs} runs`;
+  return `${stratLabel} shot. ${batText}, ${bowlText}. ${runText}.`;
 }
 
 function resolveCoinFlip(
@@ -136,11 +257,21 @@ function resolveCoinFlip(
   room.phaseDeadlineAtMs = now + COIN_SPIN_DURATION_MS;
 }
 
-function finalizeTossDecision(
+async function finalizeTossDecision(
   room: MultiplayerRoomRecord,
   choice: BatBowlChoice,
-): void {
+  now: number,
+): Promise<void> {
   if (!room.toss || !room.toss.winnerRole || room.toss.decision !== null) return;
+
+  const questionSet = await loadMatchQuestionSet({
+    category: room.category,
+    difficultyMode: room.difficultyMode,
+    playerIds: [room.playerA.playerId, room.playerB.playerId],
+    includeSuperOverReserve: false,
+  });
+  await saveMatchQuestions(room.matchId, questionSet);
+
   const winnerRole = room.toss.winnerRole;
   const otherRole: "A" | "B" = winnerRole === "A" ? "B" : "A";
   const battingRole = choice === "bat" ? winnerRole : otherRole;
@@ -148,16 +279,190 @@ function finalizeTossDecision(
 
   room.toss.decision = choice;
   room.phase = "FIRST_INNINGS_READY";
-  room.phaseDeadlineAtMs = null;
+  room.phaseDeadlineAtMs = now + FIRST_INNINGS_INTRO_MS;
   room.innings = {
     number: 1,
     battingRole,
     bowlingRole,
     runs: 0,
     wickets: 0,
+    ballsBowled: 0,
     ballsRemaining: 6,
     wicketsRemaining: 2,
+    defensiveLeft: 2,
+    target: null,
+    deliveries: ["-", "-", "-", "-", "-", "-"],
+    statsA: emptyPlayerStats(),
+    statsB: emptyPlayerStats(),
+    usedQuestionIds: [],
   };
+  room.activeDelivery = null;
+}
+
+function startStrategySelection(room: MultiplayerRoomRecord, now: number): void {
+  if (!room.innings) return;
+  const ballNumber = room.innings.ballsBowled + 1;
+  room.phase = "STRATEGY_SELECTION";
+  room.phaseDeadlineAtMs = now + STRATEGY_DURATION_MS;
+  room.activeDelivery = {
+    deliveryId: randomBytes(12).toString("base64url"),
+    ballNumber,
+    selectedStrategy: null,
+    questionA: null,
+    questionB: null,
+    answerA: null,
+    answerB: null,
+    timedOutA: false,
+    timedOutB: false,
+    animationStartAtMs: null,
+    revealAtMs: null,
+    pendingOutcome: null,
+    revealed: false,
+  };
+}
+
+async function lockStrategyAndDeliverQuestion(
+  room: MultiplayerRoomRecord,
+  strategy: BattingStrategy,
+  now: number,
+): Promise<void> {
+  if (!room.innings || !room.activeDelivery) return;
+  if (room.activeDelivery.selectedStrategy !== null) return;
+
+  const chosenStrategy: BattingStrategy =
+    strategy === "defensive" && room.innings.defensiveLeft <= 0
+      ? "balanced"
+      : strategy;
+
+  if (chosenStrategy === "defensive") {
+    room.innings.defensiveLeft -= 1;
+  }
+
+  const qSet = await getMatchQuestions(room.matchId);
+  if (!qSet) {
+    throw new Error("Match question bank unavailable.");
+  }
+
+  const question = qSet.normalFirstInnings[room.activeDelivery.ballNumber - 1];
+  if (!question) {
+    throw new Error("No question available for current ball.");
+  }
+
+  const deliveryId = room.activeDelivery.deliveryId;
+  room.activeDelivery.selectedStrategy = chosenStrategy;
+  room.activeDelivery.questionA = createDeliveryState(question, deliveryId);
+  room.activeDelivery.questionB = createDeliveryState(question, deliveryId);
+  room.innings.usedQuestionIds.push(question.internalQuestionId);
+
+  const questionMs = room.difficultyMode === "Advanced" ? 15_000 : 10_000;
+  room.phase = "QUESTION_ACTIVE";
+  room.phaseDeadlineAtMs = now + questionMs;
+}
+
+function closeDeliveryAndScheduleAnimation(
+  room: MultiplayerRoomRecord,
+  now: number,
+): void {
+  if (!room.innings || !room.activeDelivery) return;
+  if (room.activeDelivery.pendingOutcome !== null) return;
+
+  const d = room.activeDelivery;
+  d.timedOutA = d.answerA === null;
+  d.timedOutB = d.answerB === null;
+
+  const aCorrect = d.answerA?.isCorrect ?? false;
+  const bCorrect = d.answerB?.isCorrect ?? false;
+  const batterIsA = room.innings.battingRole === "A";
+
+  const batterCorrect = batterIsA ? aCorrect : bCorrect;
+  const bowlerCorrect = batterIsA ? bCorrect : aCorrect;
+  const batterTimedOut = batterIsA ? d.timedOutA : d.timedOutB;
+  const bowlerTimedOut = batterIsA ? d.timedOutB : d.timedOutA;
+
+  const strategy = d.selectedStrategy ?? "balanced";
+  const outcome = calculateDeliveryOutcome(batterCorrect, bowlerCorrect, strategy);
+
+  d.animationStartAtMs = now + ANIMATION_LEAD_MS;
+  d.revealAtMs = d.animationStartAtMs + ANIMATION_IMPACT_MS;
+  d.pendingOutcome = {
+    runs: outcome.runs,
+    isWicket: outcome.isWicket,
+    isBoundary: outcome.isBoundary,
+    isSix: outcome.isSix,
+    isDot: outcome.isDot,
+    label: outcome.label,
+    preset: mapOutcomeToPreset(outcome.runs, outcome.isWicket),
+    batterCorrect,
+    bowlerCorrect,
+    batterTimedOut,
+    bowlerTimedOut,
+    commentary: buildDeliveryCommentary(
+      strategy,
+      batterCorrect,
+      bowlerCorrect,
+      outcome.runs,
+      outcome.isWicket,
+    ),
+  };
+
+  room.phase = "DELIVERY_ANIMATING";
+  room.phaseDeadlineAtMs = d.revealAtMs;
+}
+
+function revealDeliveryResult(room: MultiplayerRoomRecord, now: number): void {
+  if (!room.innings || !room.activeDelivery) return;
+  const d = room.activeDelivery;
+  if (d.revealed || !d.pendingOutcome) return;
+
+  const out = d.pendingOutcome;
+  const inn = room.innings;
+
+  inn.runs += out.runs;
+  if (out.isWicket) {
+    inn.wickets += 1;
+  }
+  inn.ballsBowled += 1;
+  inn.ballsRemaining = Math.max(0, 6 - inn.ballsBowled);
+  inn.wicketsRemaining = Math.max(0, 2 - inn.wickets);
+  inn.deliveries[d.ballNumber - 1] = out.label;
+
+  const batterStats = inn.battingRole === "A" ? inn.statsA : inn.statsB;
+  const bowlerStats = inn.bowlingRole === "A" ? inn.statsA : inn.statsB;
+
+  batterStats.runs += out.runs;
+  batterStats.ballsFaced += 1;
+  if (out.isBoundary) batterStats.fours += 1;
+  if (out.isSix) batterStats.sixes += 1;
+  if (out.isDot) batterStats.dotBalls += 1;
+  if (out.batterTimedOut) batterStats.timeouts += 1;
+  else if (out.batterCorrect) batterStats.correctAnswers += 1;
+  else batterStats.incorrectAnswers += 1;
+
+  bowlerStats.ballsBowled += 1;
+  bowlerStats.runsConceded += out.runs;
+  if (out.isWicket) bowlerStats.wicketsTaken += 1;
+  if (out.isDot) bowlerStats.dotBalls += 1;
+  if (out.bowlerTimedOut) bowlerStats.timeouts += 1;
+  else if (out.bowlerCorrect) bowlerStats.correctAnswers += 1;
+  else bowlerStats.incorrectAnswers += 1;
+
+  d.revealed = true;
+  room.phase = "DELIVERY_RESULT";
+  room.phaseDeadlineAtMs = now + RESULT_DISPLAY_MS;
+}
+
+async function recordPlayedQuestionHistory(room: MultiplayerRoomRecord): Promise<void> {
+  if (!room.innings || room.innings.usedQuestionIds.length === 0) return;
+  try {
+    const rows: Array<{ playerId: string; questionId: string }> = [];
+    for (const qId of room.innings.usedQuestionIds) {
+      rows.push({ playerId: room.playerA.playerId, questionId: qId });
+      rows.push({ playerId: room.playerB.playerId, questionId: qId });
+    }
+    await prisma.playerQuestionHistory.createMany({ data: rows });
+  } catch {
+    // Non-fatal history write
+  }
 }
 
 export async function createRoomForMatchedPair(params: {
@@ -179,18 +484,11 @@ export async function createRoomForMatchedPair(params: {
       difficultyMode: params.difficultyMode,
       createdAtMs: Date.now(),
       phaseDeadlineAtMs: null,
-      playerA: {
-        ...params.playerA,
-        ready: false,
-        disconnectedAtMs: null,
-      },
-      playerB: {
-        ...params.playerB,
-        ready: false,
-        disconnectedAtMs: null,
-      },
+      playerA: { ...params.playerA, ready: false, disconnectedAtMs: null },
+      playerB: { ...params.playerB, ready: false, disconnectedAtMs: null },
       toss: null,
       innings: null,
+      activeDelivery: null,
       cancellationReason: null,
     };
 
@@ -206,20 +504,14 @@ export async function joinAndReadyMatchRoom(
 ): Promise<MultiplayerRoomRecord> {
   return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
-    if (!room) {
-      throw new Error("Match room not found or has expired.");
-    }
+    if (!room) throw new Error("Match room not found or has expired.");
 
     const role = getPlayerRole(room, playerId);
-    if (!role) {
-      throw new Error("You are not a participant in this match.");
-    }
+    if (!role) throw new Error("You are not a participant in this match.");
 
     const target = role === "A" ? room.playerA : room.playerB;
     target.disconnectedAtMs = null;
-    if (markReady) {
-      target.ready = true;
-    }
+    if (markReady) target.ready = true;
 
     const now = Date.now();
     if (
@@ -244,10 +536,8 @@ export async function submitTossCall(
   return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
     if (!room) throw new Error("Match room not found.");
-
     const role = getPlayerRole(room, playerId);
     if (!role) throw new Error("You are not a participant in this match.");
-
     if (room.phase !== "TOSS_CALL" || !room.toss) {
       throw new Error("Toss call is not active.");
     }
@@ -272,10 +562,8 @@ export async function submitTossDecision(
   return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
     if (!room) throw new Error("Match room not found.");
-
     const role = getPlayerRole(room, playerId);
     if (!role) throw new Error("You are not a participant in this match.");
-
     if (room.phase !== "BAT_BOWL_DECISION" || !room.toss) {
       throw new Error("Bat or bowl decision is not active.");
     }
@@ -286,7 +574,91 @@ export async function submitTossDecision(
       throw new Error("Toss decision has already been submitted.");
     }
 
-    finalizeTossDecision(room, choice);
+    await finalizeTossDecision(room, choice, Date.now());
+    await saveRoom(room);
+    return room;
+  });
+}
+
+export async function selectBattingStrategy(
+  matchId: string,
+  playerId: string,
+  strategy: BattingStrategy,
+): Promise<MultiplayerRoomRecord> {
+  return withMatchLock(matchId, async () => {
+    const room = await getRoom(matchId);
+    if (!room) throw new Error("Match room not found.");
+    const role = getPlayerRole(room, playerId);
+    if (!role) throw new Error("You are not a participant in this match.");
+    if (room.phase !== "STRATEGY_SELECTION" || !room.innings || !room.activeDelivery) {
+      throw new Error("Strategy selection is not active.");
+    }
+    if (room.innings.battingRole !== role) {
+      throw new Error("Only the batting player can choose a batting strategy.");
+    }
+    if (room.activeDelivery.selectedStrategy !== null) {
+      throw new Error("Strategy has already been locked for this ball.");
+    }
+    if (strategy === "defensive" && room.innings.defensiveLeft <= 0) {
+      throw new Error("No Defensive uses remaining in this innings.");
+    }
+
+    await lockStrategyAndDeliverQuestion(room, strategy, Date.now());
+    await saveRoom(room);
+    return room;
+  });
+}
+
+export async function submitDeliveryAnswer(
+  matchId: string,
+  playerId: string,
+  deliveryId: string,
+  optionTempId: string,
+): Promise<MultiplayerRoomRecord> {
+  return withMatchLock(matchId, async () => {
+    const room = await getRoom(matchId);
+    if (!room) throw new Error("Match room not found.");
+    const role = getPlayerRole(room, playerId);
+    if (!role) throw new Error("You are not a participant in this match.");
+    if (room.phase !== "QUESTION_ACTIVE" || !room.activeDelivery) {
+      throw new Error("Question is not currently active.");
+    }
+
+    const now = Date.now();
+    if (room.phaseDeadlineAtMs && now > room.phaseDeadlineAtMs) {
+      throw new Error("Question deadline has expired.");
+    }
+
+    const d = room.activeDelivery;
+    if (d.deliveryId !== deliveryId) {
+      throw new Error("Submission does not match the active delivery.");
+    }
+
+    const alreadyLocked = role === "A" ? d.answerA !== null : d.answerB !== null;
+    if (alreadyLocked) {
+      throw new Error("Your answer is already locked for this delivery.");
+    }
+
+    const playerQ = role === "A" ? d.questionA : d.questionB;
+    if (!playerQ) {
+      throw new Error("Delivery question state missing.");
+    }
+
+    const validation = validateSubmittedAnswer(playerQ, optionTempId);
+    if (!validation.validOption) {
+      throw new Error("Invalid answer option submitted.");
+    }
+
+    if (role === "A") {
+      d.answerA = { optionTempId, isCorrect: validation.isCorrect };
+    } else {
+      d.answerB = { optionTempId, isCorrect: validation.isCorrect };
+    }
+
+    if (d.answerA !== null && d.answerB !== null) {
+      closeDeliveryAndScheduleAnimation(room, now);
+    }
+
     await saveRoom(room);
     return room;
   });
@@ -300,10 +672,8 @@ export async function cancelMatchRoom(
   return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
     if (!room) return null;
-
     const role = getPlayerRole(room, playerId);
     if (!role) throw new Error("You are not a participant in this match.");
-
     if (room.phase === "CANCELLED") return room;
 
     room.phase = "CANCELLED";
@@ -323,7 +693,7 @@ export async function markPlayerDisconnectedInMatch(playerId: string): Promise<v
   await withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
     if (!room) return;
-    if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_READY") return;
+    if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_COMPLETE") return;
     const role = getPlayerRole(room, playerId);
     if (!role) return;
     const target = role === "A" ? room.playerA : room.playerB;
@@ -366,30 +736,41 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return null;
       }
 
-      if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_READY") {
-        if (room.phase === "CANCELLED") {
-          await redis.srem(ROOMS_SET_KEY, matchId);
-        }
+      if (room.phase === "CANCELLED" || room.phase === "FIRST_INNINGS_COMPLETE") {
+        await redis.srem(ROOMS_SET_KEY, matchId);
         return null;
       }
 
-      const aTimedOut =
-        room.playerA.disconnectedAtMs !== null &&
-        now - room.playerA.disconnectedAtMs >= DISCONNECT_GRACE_MS;
-      const bTimedOut =
-        room.playerB.disconnectedAtMs !== null &&
-        now - room.playerB.disconnectedAtMs >= DISCONNECT_GRACE_MS;
+      const preStartPhases: MultiplayerMatchPhase[] = [
+        "WAITING_FOR_PLAYERS",
+        "MATCH_INTRO",
+        "TOSS_CALL",
+        "COIN_SPIN",
+        "BAT_BOWL_DECISION",
+      ];
+      if (preStartPhases.includes(room.phase)) {
+        const aTimedOut =
+          room.playerA.disconnectedAtMs !== null &&
+          now - room.playerA.disconnectedAtMs >= DISCONNECT_GRACE_MS;
+        const bTimedOut =
+          room.playerB.disconnectedAtMs !== null &&
+          now - room.playerB.disconnectedAtMs >= DISCONNECT_GRACE_MS;
 
-      if (aTimedOut || bTimedOut) {
-        room.phase = "CANCELLED";
-        room.phaseDeadlineAtMs = null;
-        room.cancellationReason = "Opponent disconnected before match start.";
-        await saveRoom(room);
-        await releaseRoomReservations(room);
-        return room;
+        if (aTimedOut || bTimedOut) {
+          room.phase = "CANCELLED";
+          room.phaseDeadlineAtMs = null;
+          room.cancellationReason = "Opponent disconnected before match start.";
+          await saveRoom(room);
+          await releaseRoomReservations(room);
+          return room;
+        }
       }
 
-      if (room.phase === "MATCH_INTRO" && room.phaseDeadlineAtMs && now >= room.phaseDeadlineAtMs) {
+      if (!room.phaseDeadlineAtMs || now < room.phaseDeadlineAtMs) {
+        return null;
+      }
+
+      if (room.phase === "MATCH_INTRO") {
         const callerRole: "A" | "B" = randomInt(2) === 0 ? "A" : "B";
         room.phase = "TOSS_CALL";
         room.phaseDeadlineAtMs = now + TOSS_CALL_DURATION_MS;
@@ -406,25 +787,61 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return room;
       }
 
-      if (room.phase === "TOSS_CALL" && room.phaseDeadlineAtMs && now >= room.phaseDeadlineAtMs) {
+      if (room.phase === "TOSS_CALL") {
         resolveCoinFlip(room, "heads", now);
         await saveRoom(room);
         return room;
       }
 
-      if (room.phase === "COIN_SPIN" && room.phaseDeadlineAtMs && now >= room.phaseDeadlineAtMs) {
+      if (room.phase === "COIN_SPIN") {
         room.phase = "BAT_BOWL_DECISION";
-        room.phaseDeadlineAtMs = room.toss?.decisionDeadlineAtMs ?? now + BAT_BOWL_DECISION_DURATION_MS;
+        room.phaseDeadlineAtMs =
+          room.toss?.decisionDeadlineAtMs ?? now + BAT_BOWL_DECISION_DURATION_MS;
         await saveRoom(room);
         return room;
       }
 
-      if (
-        room.phase === "BAT_BOWL_DECISION" &&
-        room.phaseDeadlineAtMs &&
-        now >= room.phaseDeadlineAtMs
-      ) {
-        finalizeTossDecision(room, "bat");
+      if (room.phase === "BAT_BOWL_DECISION") {
+        await finalizeTossDecision(room, "bat", now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "FIRST_INNINGS_READY") {
+        startStrategySelection(room, now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "STRATEGY_SELECTION") {
+        await lockStrategyAndDeliverQuestion(room, "balanced", now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "QUESTION_ACTIVE") {
+        closeDeliveryAndScheduleAnimation(room, now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "DELIVERY_ANIMATING") {
+        revealDeliveryResult(room, now);
+        await saveRoom(room);
+        return room;
+      }
+
+      if (room.phase === "DELIVERY_RESULT" && room.innings) {
+        if (room.innings.ballsBowled >= 6 || room.innings.wickets >= 2) {
+          room.innings.target = room.innings.runs + 1;
+          room.phase = "FIRST_INNINGS_COMPLETE";
+          room.phaseDeadlineAtMs = null;
+          await saveRoom(room);
+          await releaseRoomReservations(room);
+          void recordPlayedQuestionHistory(room);
+          return room;
+        }
+        startStrategySelection(room, now);
         await saveRoom(room);
         return room;
       }
@@ -464,6 +881,47 @@ export function toPublicMatchState(
   const bowlingTeamCode =
     room.innings?.bowlingRole === "A" ? room.playerA.teamCode : room.playerB.teamCode;
 
+  let delivery: MultiplayerDeliveryPublicState | null = null;
+  if (room.activeDelivery) {
+    const d = room.activeDelivery;
+    const viewerQ = viewerIsA ? d.questionA : d.questionB;
+    const viewerAns = viewerIsA ? d.answerA : d.answerB;
+    const oppAns = viewerIsA ? d.answerB : d.answerA;
+    const viewerTimedOut = viewerIsA ? d.timedOutA : d.timedOutB;
+
+    const showReveal = room.phase === "DELIVERY_RESULT" && d.revealed && d.pendingOutcome && viewerQ;
+    const showPreset =
+      (room.phase === "DELIVERY_ANIMATING" || room.phase === "DELIVERY_RESULT") &&
+      d.pendingOutcome;
+
+    delivery = {
+      ballNumber: d.ballNumber,
+      selectedStrategy: d.selectedStrategy,
+      question: viewerQ ? createPublicDeliveryPayload(viewerQ) : null,
+      maxQuestionSeconds: room.difficultyMode === "Advanced" ? 15 : 10,
+      youAnswered: viewerAns !== null,
+      youLockedTempId: viewerAns?.optionTempId ?? null,
+      youTimedOut: viewerTimedOut,
+      opponentAnswered: oppAns !== null,
+      animationStartAtMs: d.animationStartAtMs,
+      revealAtMs: d.revealAtMs,
+      outcomePreset: showPreset ? d.pendingOutcome!.preset : null,
+      reveal: showReveal
+        ? {
+            runs: d.pendingOutcome!.runs,
+            isWicket: d.pendingOutcome!.isWicket,
+            label: d.pendingOutcome!.label,
+            batterCorrect: d.pendingOutcome!.batterCorrect,
+            bowlerCorrect: d.pendingOutcome!.bowlerCorrect,
+            batterTimedOut: d.pendingOutcome!.batterTimedOut,
+            bowlerTimedOut: d.pendingOutcome!.bowlerTimedOut,
+            ...createDeliveryRevealPayload(viewerQ!),
+            commentary: d.pendingOutcome!.commentary,
+          }
+        : null,
+    };
+  }
+
   return {
     matchId: room.matchId,
     phase: room.phase,
@@ -471,11 +929,7 @@ export function toPublicMatchState(
     difficultyMode: room.difficultyMode,
     serverNowMs: now,
     phaseDeadlineAtMs: room.phaseDeadlineAtMs,
-    you: {
-      teamCode: you.teamCode,
-      rating: you.rating,
-      ready: you.ready,
-    },
+    you: { teamCode: you.teamCode, rating: you.rating, ready: you.ready },
     opponent: {
       teamCode: opponent.teamCode,
       rating: opponent.rating,
@@ -503,10 +957,17 @@ export function toPublicMatchState(
           localRole: room.innings.battingRole === viewerRole ? "batting" : "bowling",
           runs: room.innings.runs,
           wickets: room.innings.wickets,
+          ballsBowled: room.innings.ballsBowled,
           ballsRemaining: room.innings.ballsRemaining,
           wicketsRemaining: room.innings.wicketsRemaining,
+          defensiveLeft: room.innings.defensiveLeft,
+          target: room.innings.target,
+          deliveries: room.innings.deliveries,
+          youStats: viewerIsA ? room.innings.statsA : room.innings.statsB,
+          opponentStats: viewerIsA ? room.innings.statsB : room.innings.statsA,
         }
       : null,
+    delivery,
     cancellationReason: room.cancellationReason,
   };
 }
