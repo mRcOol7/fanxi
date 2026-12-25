@@ -96,11 +96,38 @@ export function getRatingWindow(elapsedMs: number): {
   return { maxDiff: Number.POSITIVE_INFINITY, label: "Any rating" };
 }
 
+const SUPPORTED_CATEGORIES = [
+  "Mixed",
+  "General Knowledge",
+  "Indian GK",
+  "Mathematics",
+  "Science",
+  "Geography",
+  "History",
+  "Technology",
+  "Reasoning",
+  "Entertainment",
+  "Sports",
+  "Cricket",
+  "IPL",
+] as const;
+
+function normalizeCategory(raw: string): string | null {
+  const trimmed = raw.trim().toLowerCase();
+  const match = SUPPORTED_CATEGORIES.find((c) => c.toLowerCase() === trimmed);
+  return match ?? null;
+}
+
 export async function joinMatchmakingQueue(
   playerId: string,
   payload: JoinQueuePayload,
 ): Promise<QueueJoinedPayload> {
   await ensureRedisConnected();
+
+  const normalizedCategory = normalizeCategory(payload.category);
+  if (!normalizedCategory) {
+    throw new Error(`Unsupported matchmaking category: ${payload.category}`);
+  }
 
   // Read trusted player identity, team, and rating from PostgreSQL
   const player = await prisma.anonymousPlayer.findUnique({
@@ -114,14 +141,18 @@ export async function joinMatchmakingQueue(
 
   // Verify sufficient approved questions exist for this category & difficulty
   await loadMatchQuestionSet({
-    category: payload.category,
+    category: normalizedCategory,
     difficultyMode: payload.difficultyMode,
     includeSuperOverReserve: false,
   });
 
   const existingMatch = await redis.get(activeMatchPlayerKey(playerId));
   if (existingMatch) {
-    throw new Error("You already have an active match reservation.");
+    const matchExists = await redis.exists(matchRecordKey(existingMatch));
+    if (matchExists) {
+      throw new Error("You already have an active match reservation.");
+    }
+    await redis.del(activeMatchPlayerKey(playerId));
   }
 
   const existingEntry = await redis.get(entryKey(playerId));
@@ -134,12 +165,12 @@ export async function joinMatchmakingQueue(
     playerId,
     teamCode: player.selectedTeam.code,
     rating: player.rating,
-    category: payload.category,
+    category: normalizedCategory,
     difficultyMode: payload.difficultyMode,
     joinedAtMs,
   };
 
-  const zKey = queueZsetKey(payload.category, payload.difficultyMode);
+  const zKey = queueZsetKey(normalizedCategory, payload.difficultyMode);
 
   await redis
     .multi()
@@ -150,7 +181,7 @@ export async function joinMatchmakingQueue(
     .exec();
 
   return {
-    category: payload.category,
+    category: normalizedCategory,
     difficultyMode: payload.difficultyMode,
     teamCode: entry.teamCode,
     rating: entry.rating,

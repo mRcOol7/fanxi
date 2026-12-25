@@ -132,38 +132,40 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
     }
   });
 
-  io.on("connection", async (socket) => {
+  io.on("connection", (socket) => {
     const playerId = socket.data.playerId;
     logger.info(
       `Socket connected: ${socket.id} (authenticated=${socket.data.authenticated})`,
     );
 
-    if (socket.data.authenticated && playerId) {
-      await socket.join(`player:${playerId}`);
-      try {
-        const snapshot = await registerPlayerSocket(
-          playerId,
-          socket.id,
-          socket.data.teamCode,
-        );
-        broadcastPresence(snapshot);
-      } catch {
-        // Ignore Redis transient errors
+    const readyPromise = (async () => {
+      if (socket.data.authenticated && playerId) {
+        await socket.join(`player:${playerId}`);
+        try {
+          const snapshot = await registerPlayerSocket(
+            playerId,
+            socket.id,
+            socket.data.teamCode,
+          );
+          broadcastPresence(snapshot);
+        } catch {
+          // Ignore Redis transient errors
+        }
+      } else {
+        try {
+          const snapshot = await getPresenceSnapshot();
+          socket.emit(SOCKET_EVENTS.ONLINE_COUNT_UPDATED, snapshot);
+        } catch {
+          // ignore
+        }
       }
-    } else {
-      try {
-        const snapshot = await getPresenceSnapshot();
-        socket.emit(SOCKET_EVENTS.ONLINE_COUNT_UPDATED, snapshot);
-      } catch {
-        // ignore
-      }
-    }
 
-    socket.emit(SOCKET_EVENTS.CONNECTION_ACK, {
-      socketId: socket.id,
-      authenticated: socket.data.authenticated,
-      serverTime: new Date().toISOString(),
-    });
+      socket.emit(SOCKET_EVENTS.CONNECTION_ACK, {
+        socketId: socket.id,
+        authenticated: socket.data.authenticated,
+        serverTime: new Date().toISOString(),
+      });
+    })();
 
     socket.on(SOCKET_EVENTS.PING, (payload) => {
       socket.emit(SOCKET_EVENTS.PONG, {
@@ -174,6 +176,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
 
     socket.on(SOCKET_EVENTS.PRESENCE_HEARTBEAT, async () => {
       if (!socket.data.authenticated || !socket.data.playerId) return;
+      await readyPromise;
       try {
         const snapshot = await heartbeatPlayerSocket(
           socket.data.playerId,
@@ -187,6 +190,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
     });
 
     socket.on(SOCKET_EVENTS.JOIN_QUEUE, async (rawPayload) => {
+      await readyPromise;
       if (!socket.data.authenticated || !socket.data.playerId) {
         socket.emit(SOCKET_EVENTS.MATCHMAKING_ERROR, {
           code: "UNAUTHORIZED",
@@ -220,6 +224,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
     });
 
     socket.on(SOCKET_EVENTS.LEAVE_QUEUE, async () => {
+      await readyPromise;
       if (!socket.data.authenticated || !socket.data.playerId) return;
       try {
         await leaveMatchmakingQueue(socket.data.playerId);
@@ -231,6 +236,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
     });
 
     socket.on(SOCKET_EVENTS.DEV_RELEASE_MATCH, async (rawPayload) => {
+      await readyPromise;
       if (!socket.data.authenticated || !socket.data.playerId) return;
       const parsed = releaseMatchSchema.safeParse(rawPayload);
       if (!parsed.success) return;
@@ -262,6 +268,7 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
 
     socket.on("disconnect", async (reason) => {
       logger.info(`Socket disconnected: ${socket.id} (${reason})`);
+      await readyPromise;
       if (socket.data.authenticated && socket.data.playerId) {
         try {
           const { snapshot, fullyDisconnected } = await unregisterPlayerSocket(

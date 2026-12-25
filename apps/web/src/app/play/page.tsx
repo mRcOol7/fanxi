@@ -13,20 +13,45 @@ import {
   type QueueStatusPayload,
 } from "@fanxi/shared";
 import { TeamLogo } from "@/components/TeamLogo";
+import {
+  DIFFICULTY_LEVELS,
+  QUIZ_CATEGORIES,
+  type DifficultyLevel,
+  type QuizCategory,
+} from "@/config/game";
 import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import { initAnonymousSession } from "@/services/player.service";
 import { createSocketClient, type FanXISocket } from "@/services/socket.service";
+
+const JOIN_ACK_TIMEOUT_MS = 4000;
+const MAX_JOIN_ATTEMPTS = 2;
+
+function normalizeCategoryParam(raw: string | null): QuizCategory {
+  if (!raw) return "Mixed";
+  const trimmed = raw.trim().toLowerCase();
+  return (
+    QUIZ_CATEGORIES.find((c) => c.toLowerCase() === trimmed) ?? "Mixed"
+  );
+}
+
+function normalizeDifficultyParam(raw: string | null): DifficultyLevel {
+  if (!raw) return "Standard";
+  const trimmed = raw.trim().toLowerCase();
+  return (
+    DIFFICULTY_LEVELS.find((d) => d.toLowerCase() === trimmed) ?? "Standard"
+  );
+}
 
 function PlayMatchmakingContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
-  const initialCategory = searchParams.get("category") || "Mixed";
-  const initialDifficulty =
-    searchParams.get("difficulty") === "Advanced" ? "Advanced" : "Standard";
+  const initialCategory = normalizeCategoryParam(searchParams.get("category"));
+  const initialDifficulty = normalizeDifficultyParam(searchParams.get("difficulty"));
 
-  const [category, setCategory] = useState(initialCategory);
-  const [difficultyMode] = useState<"Standard" | "Advanced">(initialDifficulty);
+  const [category, setCategory] = useState<QuizCategory>(initialCategory);
+  const [difficultyMode] = useState<DifficultyLevel>(initialDifficulty);
+  const [attemptNonce, setAttemptNonce] = useState(0);
   const [userTeamCode, setUserTeamCode] = useState<string | null>(null);
   const [presence, setPresence] = useState<PresenceSnapshot | null>(null);
   const [queueInfo, setQueueInfo] = useState<QueueJoinedPayload | null>(null);
@@ -41,10 +66,60 @@ function PlayMatchmakingContent() {
   const [loading, setLoading] = useState(true);
 
   const socketRef = useRef<FanXISocket | null>(null);
+  const routerRef = useRef(router);
+  routerRef.current = router;
 
   useEffect(() => {
     let active = true;
     let heartbeatTimer = 0;
+    let ackTimeoutTimer = 0;
+    let localTickTimer = 0;
+    let joined = false;
+    let matched = false;
+    let joinEmittedCount = 0;
+    let joinedAtMs = 0;
+
+    setLoading(true);
+    setError(null);
+    setQueueInfo(null);
+    setMatchFound(null);
+    setQueueStatus({
+      elapsedSeconds: 0,
+      ratingWindowLabel: "±200",
+      showFallbackOptions: false,
+    });
+
+    const clearAckTimer = () => {
+      if (ackTimeoutTimer) {
+        window.clearTimeout(ackTimeoutTimer);
+        ackTimeoutTimer = 0;
+      }
+    };
+
+    const emitJoinQueueWithTimeout = (socket: FanXISocket) => {
+      if (!active || joined || matched || !socket.connected) return;
+      if (joinEmittedCount >= MAX_JOIN_ATTEMPTS) {
+        setError("Matchmaking server did not confirm queue entry. Please retry.");
+        setLoading(false);
+        return;
+      }
+      joinEmittedCount += 1;
+      socket.emit(SOCKET_EVENTS.JOIN_QUEUE, {
+        category,
+        difficultyMode,
+      });
+
+      clearAckTimer();
+      ackTimeoutTimer = window.setTimeout(() => {
+        if (!active || joined || matched) return;
+        if (joinEmittedCount < MAX_JOIN_ATTEMPTS && socket.connected) {
+          emitJoinQueueWithTimeout(socket);
+        } else {
+          setError("Matchmaking queue acknowledgement timed out. Please retry.");
+          setLoading(false);
+        }
+      }, JOIN_ACK_TIMEOUT_MS);
+    };
 
     async function setup() {
       try {
@@ -61,40 +136,100 @@ function PlayMatchmakingContent() {
         const socket = createSocketClient();
         socketRef.current = socket;
 
+        // Register all listeners BEFORE calling socket.connect()
         socket.on(SOCKET_EVENTS.ONLINE_COUNT_UPDATED, (snapshot) => {
+          if (!active) return;
           setPresence(snapshot);
         });
 
-        socket.on(SOCKET_EVENTS.QUEUE_JOINED, (joined) => {
-          setQueueInfo(joined);
+        socket.on(SOCKET_EVENTS.CONNECTION_ACK, (ack) => {
+          if (!active) return;
+          if (!ack.authenticated) {
+            clearAckTimer();
+            setError("Session could not be authenticated for matchmaking. Please retry.");
+            setLoading(false);
+            return;
+          }
+          if (!joined && !matched && joinEmittedCount === 0) {
+            emitJoinQueueWithTimeout(socket);
+          }
+        });
+
+        socket.on(SOCKET_EVENTS.QUEUE_JOINED, (info) => {
+          if (!active) return;
+          clearAckTimer();
+          joined = true;
+          joinedAtMs = info.joinedAtMs;
+          setQueueInfo(info);
           setError(null);
           setLoading(false);
+
+          if (!localTickTimer) {
+            localTickTimer = window.setInterval(() => {
+              if (!active || !joined || matched) return;
+              const secs = Math.max(0, Math.floor((Date.now() - joinedAtMs) / 1000));
+              const ratingWindowLabel =
+                secs < 5 ? "±200" : secs < 10 ? "±400" : "Any rating";
+              setQueueStatus((prev) => ({
+                elapsedSeconds: Math.max(prev.elapsedSeconds, secs),
+                ratingWindowLabel,
+                showFallbackOptions: prev.showFallbackOptions || secs >= 20,
+              }));
+            }, 1000);
+          }
         });
 
         socket.on(SOCKET_EVENTS.QUEUE_STATUS, (status) => {
+          if (!active || !joined || matched) return;
           setQueueStatus(status);
         });
 
         socket.on(SOCKET_EVENTS.MATCH_FOUND, (payload) => {
+          if (!active) return;
+          clearAckTimer();
+          matched = true;
+          joined = false;
           setMatchFound(payload);
+          setError(null);
           setLoading(false);
         });
 
         socket.on(SOCKET_EVENTS.MATCH_CANCELLED, () => {
+          if (!active) return;
+          clearAckTimer();
+          matched = false;
+          joined = false;
           setMatchFound(null);
-          router.push("/");
+          routerRef.current.push("/");
         });
 
         socket.on(SOCKET_EVENTS.MATCHMAKING_ERROR, (err) => {
+          if (!active) return;
+          clearAckTimer();
           setError(err.message);
           setLoading(false);
         });
 
-        socket.on("connect", () => {
-          socket.emit(SOCKET_EVENTS.JOIN_QUEUE, {
-            category,
-            difficultyMode,
-          });
+        socket.on("connect_error", () => {
+          if (!active) return;
+          clearAckTimer();
+          setError("Unable to reach matchmaking server. Check your connection and retry.");
+          setLoading(false);
+        });
+
+        socket.on("disconnect", (reason) => {
+          if (!active) return;
+          clearAckTimer();
+          if (reason === "io server disconnect" || (!joined && !matched)) {
+            setError("Disconnected from matchmaking server. Please retry.");
+            setLoading(false);
+          } else {
+            // Unexpected drop while searching; reset join state for safe reconnect
+            joined = false;
+            joinEmittedCount = 0;
+            setQueueInfo(null);
+            setLoading(true);
+          }
         });
 
         socket.connect();
@@ -116,18 +251,27 @@ function PlayMatchmakingContent() {
 
     return () => {
       active = false;
+      clearAckTimer();
       window.clearInterval(heartbeatTimer);
+      window.clearInterval(localTickTimer);
       if (socketRef.current) {
-        socketRef.current.emit(SOCKET_EVENTS.LEAVE_QUEUE);
+        if (joined && !matched && socketRef.current.connected) {
+          socketRef.current.emit(SOCKET_EVENTS.LEAVE_QUEUE);
+        }
+        socketRef.current.removeAllListeners();
         socketRef.current.disconnect();
         socketRef.current = null;
       }
     };
-  }, [category, difficultyMode, router]);
+  }, [category, difficultyMode, attemptNonce]);
 
   const handleCancel = () => {
     socketRef.current?.emit(SOCKET_EVENTS.LEAVE_QUEUE);
     router.push("/");
+  };
+
+  const handleRetry = () => {
+    setAttemptNonce((n) => n + 1);
   };
 
   const handleSwitchToMixed = () => {
@@ -138,7 +282,11 @@ function PlayMatchmakingContent() {
       ratingWindowLabel: "±200",
       showFallbackOptions: false,
     });
-    setCategory("Mixed");
+    if (category === "Mixed") {
+      setAttemptNonce((n) => n + 1);
+    } else {
+      setCategory("Mixed");
+    }
   };
 
   const handleReleaseMatch = () => {
@@ -171,12 +319,21 @@ function PlayMatchmakingContent() {
         {error && (
           <div className="border border-[#AB422B]/50 bg-[#FCFAF4] p-5 text-center space-y-3">
             <p className="text-sm font-medium text-[#AB422B]">{error}</p>
-            <Link
-              href="/"
-              className="inline-block bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
-            >
-              Back to Homepage
-            </Link>
+            <div className="flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={handleRetry}
+                className="bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
+              >
+                Retry
+              </button>
+              <Link
+                href="/"
+                className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
+              >
+                Back to Homepage
+              </Link>
+            </div>
           </div>
         )}
 
@@ -261,8 +418,12 @@ function PlayMatchmakingContent() {
             className="border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-5 text-center"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
-              <span className="text-[#185440]">Searching for a rival fan</span>
-              <span className="tabular-nums">{queueStatus.elapsedSeconds}s</span>
+              <span className="text-[#185440]">
+                {queueInfo ? "Searching for a rival fan" : "Joining queue"}
+              </span>
+              <span className="tabular-nums">
+                {queueInfo ? `${queueStatus.elapsedSeconds}s` : "—"}
+              </span>
             </div>
 
             {userTeam && (
