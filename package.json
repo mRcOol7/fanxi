@@ -1,0 +1,17 @@
+{
+  "name": "fanxi",
+  "version": "0.1.0",
+  "private": true,
+  "description": "FanXI — Real-time anonymous multiplayer Brain Cricket for IPL fans",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @fanxi/web --filter @fanxi/server dev",
+    "dev:web": "pnpm --filter @fanxi/web dev",
+    "dev:server": "pnpm --filter @fanxi/server dev",
+    "build": "pnpm --filter @fanxi/shared build && pnpm --parallel --filter @fanxi/web --filter @fanxi/server build",
+    "typecheck": "pnpm --filter @fanxi/shared typecheck && pnpm --parallel --filter @fanxi/web --filter @fanxi/server typecheck",
+    "db:generate": "pnpm --filter @fanxi/server db:generate",
+    "db:migrate": "pnpm --filter @fanxi/server db:migrate",
+    "services:up": "docker compose up -d",
+    "services:down": "docker compose down"
+  }
+}
