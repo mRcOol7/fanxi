@@ -6,10 +6,16 @@ import { cn } from "@/utils/cn";
 
 interface TeamLogoProps {
   team: IplTeam;
-  size?: "sm" | "md";
+  size?: "sm" | "md" | "lg";
   fallbackMode?: "none" | "monogram";
   className?: string;
 }
+
+const SIZE_CLASSES: Record<NonNullable<TeamLogoProps["size"]>, string> = {
+  sm: "h-6 w-6 text-[10px]",
+  md: "h-8 w-8 sm:h-9 sm:w-9 text-[11px]",
+  lg: "h-11 w-11 sm:h-14 sm:w-14 text-xs",
+};
 
 export function TeamLogo({
   team,
@@ -35,15 +41,23 @@ export function TeamLogo({
     };
   }, [team.logoPath]);
 
-  const dimensionClass = size === "sm" ? "h-6 w-6 text-[10px]" : "h-7 w-7 text-[11px]";
+  const dimensionClass = SIZE_CLASSES[size];
 
   if (loadedSrc) {
     return (
-      <img
-        src={loadedSrc}
-        alt={team.shortName}
-        className={cn("shrink-0 object-contain", dimensionClass, className)}
-      />
+      <span
+        className={cn(
+          "inline-flex shrink-0 items-center justify-center",
+          dimensionClass,
+          className,
+        )}
+      >
+        <img
+          src={loadedSrc}
+          alt={team.shortName}
+          className="h-full w-full object-contain"
+        />
+      </span>
     );
   }
 

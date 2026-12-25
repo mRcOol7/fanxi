@@ -40,7 +40,7 @@ export function TeamSelector({ selectedTeamId, onSelectTeam }: TeamSelectorProps
                   : "border-b-transparent bg-transparent text-[#20251F] hover:bg-[#FCFAF4]/70",
               )}
             >
-              <TeamLogo team={team} size="sm" fallbackMode="none" />
+              <TeamLogo team={team} size="lg" fallbackMode="none" />
               <span className="text-xs font-semibold tracking-wide">{team.shortName}</span>
             </button>
           );

@@ -110,7 +110,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                 aria-expanded={isExpanded}
                 className="flex w-full items-center gap-3 px-2.5 py-2.5 text-left hover:bg-[#FCFAF4]/70"
               >
-                <TeamLogo team={team} size="md" fallbackMode="monogram" />
+                <TeamLogo team={team} size="md" fallbackMode="monogram" className="shrink-0" />
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
