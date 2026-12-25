@@ -49,6 +49,7 @@ export default function DevGameplayPreviewPage() {
   const [animPreset, setAnimPreset] = useState<GroundAnimationPreset>("idle");
   const [animTrigger, setAnimTrigger] = useState(0);
   const [playbackSpeed, setPlaybackSpeed] = useState<PlaybackSpeed>(1);
+  const [debugAnchors, setDebugAnchors] = useState(false);
 
   const setRole = (role: PreviewRole) => {
     setState((prev) => ({ ...prev, role }));
@@ -119,6 +120,7 @@ export default function DevGameplayPreviewPage() {
           preset={animPreset}
           triggerKey={animTrigger}
           playbackSpeed={playbackSpeed}
+          debugAnchors={debugAnchors}
         />
 
         {/* 3. Delivery History */}
@@ -261,13 +263,28 @@ export default function DevGameplayPreviewPage() {
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => triggerAnimation(animPreset)}
-              className="border border-[#185440] bg-[#F5F2E9] px-2.5 py-0.5 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
-            >
-              Replay Delivery
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setDebugAnchors((prev) => !prev)}
+                className={cn(
+                  "border px-2.5 py-0.5 font-medium",
+                  debugAnchors
+                    ? "border-[#AB422B] bg-[#AB422B] text-[#FCFAF4]"
+                    : "border-[#D6D2C5] bg-[#F5F2E9] text-[#65685F]",
+                )}
+              >
+                Debug Anchors: {debugAnchors ? "On" : "Off"}
+              </button>
+
+              <button
+                type="button"
+                onClick={() => triggerAnimation(animPreset)}
+                className="border border-[#185440] bg-[#F5F2E9] px-2.5 py-0.5 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+              >
+                Replay Delivery
+              </button>
+            </div>
           </div>
         </section>
       </div>

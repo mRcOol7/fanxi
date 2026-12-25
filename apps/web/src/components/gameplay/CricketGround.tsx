@@ -29,6 +29,7 @@ interface CricketGroundProps {
   preset: GroundAnimationPreset;
   triggerKey: number;
   playbackSpeed?: PlaybackSpeed;
+  debugAnchors?: boolean;
 }
 
 type BowlerAnimState = "idle" | "runup" | "delivery";
@@ -37,18 +38,30 @@ type BatterAnimState = "idle" | "defensive" | "balanced" | "aggressive";
 interface TimelineRenderState {
   bowlerAnim: BowlerAnimState;
   bowlerFrame: number | undefined;
-  bowlerX: number; // % from left
+  bowlerX: number;
   batterAnim: BatterAnimState;
   batterFrame: number | undefined;
   ballVisible: boolean;
-  ballX: number; // % from left
-  ballY: number; // % from bottom (ground = 16%)
+  ballX: number;
+  ballY: number;
   ballScale: number;
   wicketsBroken: boolean;
   wicketsFrame: number;
   showEffect: "four" | "six" | null;
   isToss: boolean;
 }
+
+// Measured sprite anchor coordinates in ground percentage units
+const ANCHORS = {
+  groundBaselineY: 14,
+  release: { x: 31.1, y: 67.8 }, // bowler-delivery frame 4 raised fingertips
+  wicketImpact: { x: 86.5, y: 26 },
+  batContact: {
+    defensive: { x: 72.1, y: 23.0 }, // batter-defensive frame 3 blade midpoint
+    balanced: { x: 70.7, y: 29.5 }, // batter-balanced frame 4 blade midpoint
+    aggressive: { x: 71.3, y: 37.6 }, // batter-aggressive frame 5 blade midpoint
+  },
+} as const;
 
 const INITIAL_RENDER_STATE: TimelineRenderState = {
   bowlerAnim: "idle",
@@ -57,8 +70,8 @@ const INITIAL_RENDER_STATE: TimelineRenderState = {
   batterAnim: "idle",
   batterFrame: undefined,
   ballVisible: false,
-  ballX: 28,
-  ballY: 46,
+  ballX: ANCHORS.release.x,
+  ballY: ANCHORS.release.y,
   ballScale: 1,
   wicketsBroken: false,
   wicketsFrame: 0,
@@ -66,17 +79,18 @@ const INITIAL_RENDER_STATE: TimelineRenderState = {
   isToss: false,
 };
 
-// Timeline milestones in milliseconds (at 1x speed)
+// Timeline milestones in ms (1x)
 const T_RUNUP_END = 540;
-const T_DELIVERY_END = 1140; // 600ms across 6 frames (100ms/frame); release at frame 4 (t = 940ms)
-const T_BALL_RELEASE = 940;
-const T_BAT_CONTACT = 1520; // 580ms ball flight to batter
-const T_BAT_SWING_START = 1240; // Swing reaches contact frame ~3 at T_BAT_CONTACT
+const T_BALL_RELEASE = 940; // bowler-delivery frame 4
+const T_DELIVERY_END = 1140; // bowler-delivery frame 5 complete
+const T_BAT_CONTACT = 1520;
+const T_BAT_SWING_START = 1180;
 
 export function CricketGround({
   preset,
   triggerKey,
   playbackSpeed = 1,
+  debugAnchors = false,
 }: CricketGroundProps) {
   const [render, setRender] = useState<TimelineRenderState>(INITIAL_RENDER_STATE);
   const rafRef = useRef<number>(0);
@@ -116,7 +130,7 @@ export function CricketGround({
     const isRunPush =
       preset === "single" || preset === "double" || preset === "triple";
 
-    const shotType: BatterAnimState =
+    const shotType: Exclude<BatterAnimState, "idle"> =
       preset === "defensive" || isDot
         ? "defensive"
         : preset === "aggressive" || isSix
@@ -125,6 +139,7 @@ export function CricketGround({
             ? "aggressive"
             : "balanced";
 
+    const contactPoint = ANCHORS.batContact[shotType];
     const shotFrameCount =
       shotType === "aggressive"
         ? SPRITE_SPECS.batterAggressive.frameCount
@@ -133,9 +148,10 @@ export function CricketGround({
           : SPRITE_SPECS.batterBalanced.frameCount;
 
     const outboundDuration = isSix ? 760 : isFour ? 560 : isRunPush ? 460 : 300;
-    const wicketImpactTime = T_BAT_CONTACT + 70;
-    const totalDuration =
-      (isWicket ? wicketImpactTime + 1100 : T_BAT_CONTACT + outboundDuration + 850);
+    const wicketImpactTime = T_BAT_CONTACT + 80;
+    const totalDuration = isWicket
+      ? wicketImpactTime + 1100
+      : T_BAT_CONTACT + outboundDuration + 850;
 
     let virtualElapsedMs = 0;
     let lastTimestamp = performance.now();
@@ -152,7 +168,7 @@ export function CricketGround({
         return;
       }
 
-      // 1. Bowler state (never jumps back to idle before follow-through completes)
+      // 1. Bowler stays at crease through follow-through, no premature idle snap
       let bowlerAnim: BowlerAnimState = "idle";
       let bowlerFrame: number | undefined = undefined;
       let bowlerX = 6;
@@ -166,9 +182,8 @@ export function CricketGround({
         const u = (t - T_RUNUP_END) / (T_DELIVERY_END - T_RUNUP_END);
         bowlerAnim = "delivery";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 20; // stays planted at bowling crease
-      } else if (t < T_DELIVERY_END + 180) {
-        // Hold follow-through frame 5 briefly before returning to idle
+        bowlerX = 20;
+      } else if (t < T_DELIVERY_END + 220) {
         bowlerAnim = "delivery";
         bowlerFrame = 5;
         bowlerX = 20;
@@ -178,23 +193,23 @@ export function CricketGround({
         bowlerX = 20;
       }
 
-      // 2. Batter state (synchronized so contact frame lands at T_BAT_CONTACT)
+      // 2. Batter swing aligned so contact frame lands at T_BAT_CONTACT
       let batterAnim: BatterAnimState = "idle";
       let batterFrame: number | undefined = undefined;
-      const swingDuration = shotFrameCount * 88;
+      const swingDuration = shotFrameCount * 95;
       if (t >= T_BAT_SWING_START && t < T_BAT_SWING_START + swingDuration) {
         const u = (t - T_BAT_SWING_START) / swingDuration;
         batterAnim = shotType;
         batterFrame = Math.min(shotFrameCount - 1, Math.floor(u * shotFrameCount));
-      } else if (t >= T_BAT_SWING_START + swingDuration && t < T_BAT_CONTACT + 500) {
+      } else if (t >= T_BAT_SWING_START + swingDuration && t < T_BAT_CONTACT + 520) {
         batterAnim = shotType;
         batterFrame = shotFrameCount - 1;
       }
 
-      // 3. Ball trajectory (starts at bowler's raised hand at T_BALL_RELEASE)
+      // 3. Ball trajectory from bowler's raised fingertips -> pitch bounce -> exact bat blade / wickets
       let ballVisible = false;
-      let ballX = 31;
-      let ballY = 50;
+      let ballX: number = ANCHORS.release.x;
+      let ballY: number = ANCHORS.release.y;
       let ballScale = 1;
       let wicketsBroken = false;
       let wicketsFrame = 0;
@@ -203,26 +218,26 @@ export function CricketGround({
       if (t >= T_BALL_RELEASE && t < T_BAT_CONTACT) {
         ballVisible = true;
         const u = (t - T_BALL_RELEASE) / (T_BAT_CONTACT - T_BALL_RELEASE);
-        const targetX = isWicket ? 75 : 73;
-        ballX = 31 + (targetX - 31) * u;
+        const destX = isWicket ? 76 : contactPoint.x;
+        const destY = isWicket ? 28 : contactPoint.y;
 
-        // Bounce at u = 0.58 on pitch surface (y = 16%)
+        ballX = ANCHORS.release.x + (destX - ANCHORS.release.x) * u;
+
         if (u < 0.58) {
           const b = u / 0.58;
-          ballY = 50 - 34 * (b * b);
+          ballY = ANCHORS.release.y - (ANCHORS.release.y - 16) * (b * b);
         } else {
           const b = (u - 0.58) / 0.42;
-          const endY = isWicket ? 26 : 34;
-          ballY = 16 + (endY - 16) * Math.sin((b * Math.PI) / 2);
+          ballY = 16 + (destY - 16) * Math.sin((b * Math.PI) / 2);
         }
-        ballScale = 0.9 + 0.12 * u;
+        ballScale = 0.9 + 0.1 * u;
       } else if (t >= T_BAT_CONTACT) {
         if (isWicket) {
           if (t < wicketImpactTime) {
             ballVisible = true;
             const u = (t - T_BAT_CONTACT) / (wicketImpactTime - T_BAT_CONTACT);
-            ballX = 75 + (84 - 75) * u;
-            ballY = 26 - 2 * u;
+            ballX = 76 + (ANCHORS.wicketImpact.x - 76) * u;
+            ballY = 28 + (ANCHORS.wicketImpact.y - 28) * u;
           } else {
             wicketsBroken = true;
             const wU = Math.min(1, (t - wicketImpactTime) / 540);
@@ -232,11 +247,10 @@ export function CricketGround({
           if (t < T_BAT_CONTACT + 450) {
             ballVisible = true;
             const u = Math.min(1, (t - T_BAT_CONTACT) / 250);
-            ballX = 73 - 6 * u;
-            ballY = 34 - 18 * (u * u);
+            ballX = contactPoint.x - 6 * u;
+            ballY = contactPoint.y - (contactPoint.y - 16) * (u * u);
           }
         } else {
-          // Outbound shot (Four, Six, Single, Double, Triple)
           if (isFour) showEffect = "four";
           if (isSix) showEffect = "six";
 
@@ -245,13 +259,13 @@ export function CricketGround({
             ballVisible = true;
             const u = (t - T_BAT_CONTACT) / outboundDuration;
             const endX = isSix ? 2 : isFour ? 3 : isRunPush ? 42 : 10;
-            ballX = 73 - (73 - endX) * u;
+            ballX = contactPoint.x - (contactPoint.x - endX) * u;
             ballY = isSix
-              ? 34 + 54 * Math.sin(u * Math.PI)
+              ? contactPoint.y + 52 * Math.sin(u * Math.PI)
               : isFour
-                ? 22 - 4 * u + 4 * Math.sin(u * Math.PI)
-                : 28 + 12 * Math.sin(u * Math.PI);
-            ballScale = isSix ? 1 + 0.25 * Math.sin(u * Math.PI) : 0.95;
+                ? contactPoint.y - (contactPoint.y - 16) * u
+                : contactPoint.y + 10 * Math.sin(u * Math.PI);
+            ballScale = isSix ? 1 + 0.22 * Math.sin(u * Math.PI) : 0.95;
           }
         }
       }
@@ -295,6 +309,13 @@ export function CricketGround({
           ? SPRITE_SPECS.batterAggressive
           : SPRITE_SPECS.batterIdle;
 
+  const activeContact =
+    render.batterAnim === "defensive"
+      ? ANCHORS.batContact.defensive
+      : render.batterAnim === "aggressive"
+        ? ANCHORS.batContact.aggressive
+        : ANCHORS.batContact.balanced;
+
   const ballShadowOpacity = render.ballVisible
     ? Math.max(0.12, 0.42 - (render.ballY - 16) / 140)
     : 0;
@@ -311,12 +332,12 @@ export function CricketGround({
         className="absolute inset-0 h-full w-full object-cover object-center"
       />
 
-      {/* Layer 2: Extended Pitch Strip (compensates for transparent vertical padding in pitch.png) */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-[2%] h-[36%] overflow-hidden">
+      {/* Layer 2: Pitch aligned using visible artwork bounds (x:63..897, y:104..183) with natural proportions */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-[-14%] flex justify-center">
         <img
           src={GAMEPLAY_ASSETS.pitch}
           alt="Cricket pitch"
-          className="h-full w-full scale-x-[1.12] scale-y-[2.2] object-contain object-center"
+          className="h-auto w-[104%] max-w-none"
         />
       </div>
 
@@ -341,8 +362,8 @@ export function CricketGround({
         />
       </div>
 
-      {/* Layer 4: Wickets (immediately behind batter on right) */}
-      <div className="pointer-events-none absolute bottom-[13%] right-[9.5%] h-[35%] w-[7.5%]">
+      {/* Layer 4: Wickets (immediately behind batter on right, within pitch bounds) */}
+      <div className="pointer-events-none absolute bottom-[13.5%] right-[10%] h-[34%] w-[7%]">
         {render.wicketsBroken ? (
           <SpriteAnimation
             src={SPRITE_SPECS.wicketsBreaking.src}
@@ -363,7 +384,7 @@ export function CricketGround({
       </div>
 
       {/* Layer 5: Batter Ground Shadow & Sprite (right, facing left) */}
-      <div className="pointer-events-none absolute bottom-[14%] right-[13%] h-[56%] aspect-square">
+      <div className="pointer-events-none absolute bottom-[14%] right-[13.5%] h-[56%] aspect-square">
         <div
           aria-hidden="true"
           className="absolute bottom-[1%] left-1/2 h-[7%] w-[48%] -translate-x-1/2 rounded-full bg-[#20251F]/25 blur-[1px]"
@@ -380,12 +401,12 @@ export function CricketGround({
         />
       </div>
 
-      {/* Layer 6: Moving Ball Shadow & Animated Ball */}
+      {/* Layer 6: Moving Ball Shadow & Animated Ball (~25% smaller) */}
       {render.ballVisible && (
         <>
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute bottom-[14.5%] h-1.5 w-3.5 -translate-x-1/2 rounded-full bg-[#20251F] blur-[1px]"
+            className="pointer-events-none absolute bottom-[14.5%] h-1 w-2.5 -translate-x-1/2 rounded-full bg-[#20251F] blur-[1px]"
             style={{
               left: `${render.ballX}%`,
               opacity: ballShadowOpacity,
@@ -394,7 +415,7 @@ export function CricketGround({
           <img
             src={GAMEPLAY_ASSETS.ball}
             alt="Cricket ball"
-            className="pointer-events-none absolute h-3.5 w-3.5 object-contain sm:h-4 sm:w-4"
+            className="pointer-events-none absolute h-2.5 w-2.5 object-contain sm:h-3 sm:w-3"
             style={{
               left: `${render.ballX}%`,
               bottom: `${render.ballY}%`,
@@ -432,6 +453,54 @@ export function CricketGround({
           />
         </div>
       )}
+
+      {/* Dev-Only Debug Anchors Overlay (Disabled by default) */}
+      {debugAnchors && (
+        <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 text-[9px]">
+          {/* Ground baseline */}
+          <div
+            className="absolute inset-x-0 border-t border-dashed border-blue-600/80"
+            style={{ bottom: `${ANCHORS.groundBaselineY}%` }}
+          />
+          {/* Pitch visible bounds */}
+          <div
+            className="absolute border border-dashed border-amber-600/80"
+            style={{ left: "5%", right: "5%", bottom: "10%", top: "64%" }}
+          />
+          {/* Release point */}
+          <DebugDot x={ANCHORS.release.x} y={ANCHORS.release.y} label="Rel" color="bg-emerald-600" />
+          {/* Bat contact point */}
+          <DebugDot x={activeContact.x} y={activeContact.y} label="Bat" color="bg-orange-600" />
+          {/* Wicket impact point */}
+          <DebugDot x={ANCHORS.wicketImpact.x} y={ANCHORS.wicketImpact.y} label="Wkt" color="bg-red-600" />
+          {/* Ball centre */}
+          {render.ballVisible && (
+            <DebugDot x={render.ballX} y={render.ballY} label="Ball" color="bg-purple-700" />
+          )}
+        </div>
+      )}
     </section>
+  );
+}
+
+function DebugDot({
+  x,
+  y,
+  label,
+  color,
+}: {
+  x: number;
+  y: number;
+  label: string;
+  color: string;
+}) {
+  return (
+    <div
+      className="absolute flex items-center gap-0.5 -translate-x-1/2 translate-y-1/2"
+      style={{ left: `${x}%`, bottom: `${y}%` }}
+    >
+      <span className={`h-2 w-2 rounded-full ${color} ring-1 ring-white`} />
+      <span className="bg-white/85 px-0.5 font-mono text-[8px] text-black">{label}</span>
+    </div>
   );
 }
