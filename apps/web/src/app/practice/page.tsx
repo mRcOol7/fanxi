@@ -4,7 +4,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, Volume2, VolumeX } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
 import {
   APP_NAME,
   type PracticePublicState,
@@ -21,7 +20,7 @@ import { MatchResultCard } from "@/components/gameplay/MatchResultCard";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
-import type { TeamId } from "@/config/teams";
+import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import type {
   MatchResultFixture,
   TeamScorecardRow,
@@ -47,6 +46,7 @@ import {
 } from "@/services/practice.service";
 import { soundManager } from "@/services/sound.service";
 import type { PublicStrategy } from "@/utils/calculators";
+import { buildContextualCommentary } from "@/utils/commentary";
 import { cn } from "@/utils/cn";
 
 function mapResultToPreset(
@@ -129,6 +129,11 @@ export default function PracticeMatchPage() {
   const router = useRouter();
   const [csrfToken, setCsrfToken] = useState<string | null>(null);
   const [match, setMatch] = useState<PracticePublicState | null>(null);
+  const [displayedInnings, setDisplayedInnings] = useState<
+    PracticePublicState["innings"] | null
+  >(null);
+  const [displayedCommentary, setDisplayedCommentary] = useState<string>("");
+
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [secondsLeft, setSecondsLeft] = useState(0);
@@ -141,6 +146,11 @@ export default function PracticeMatchPage() {
   const [exitModalOpen, setExitModalOpen] = useState(false);
 
   const lastDeliveryIdRef = useRef<string | null>(null);
+  const revealedDeliveryIdRef = useRef<string | null>(null);
+  const fallbackTimerRef = useRef<number>(0);
+  const prevCommentaryRef = useRef<string>("");
+  const matchRef = useRef<PracticePublicState | null>(null);
+  matchRef.current = match;
 
   useEffect(() => {
     soundManager.preload();
@@ -162,6 +172,9 @@ export default function PracticeMatchPage() {
         const existing = await fetchActivePractice();
         if (!active) return;
         setMatch(existing);
+        if (existing) {
+          setDisplayedInnings(existing.innings);
+        }
       } catch (err) {
         if (active) {
           setError(err instanceof Error ? err.message : "Failed to load practice match.");
@@ -177,24 +190,76 @@ export default function PracticeMatchPage() {
       active = false;
       window.removeEventListener("pointerdown", handleGesture);
       window.removeEventListener("keydown", handleGesture);
+      window.clearTimeout(fallbackTimerRef.current);
       soundManager.stopAll();
     };
   }, []);
 
-  // Trigger delivery animation when a new DELIVERY_RESULT arrives
-  useEffect(() => {
-    if (!match || match.phase !== "DELIVERY_RESULT" || !match.lastDeliveryResult) {
+  const revealDelivery = useCallback(() => {
+    const current = matchRef.current;
+    if (!current || current.phase !== "DELIVERY_RESULT" || !current.lastDeliveryResult) {
       return;
     }
+    const delId = current.lastDeliveryResult.reveal.deliveryId;
+    if (revealedDeliveryIdRef.current === delId) return;
+    revealedDeliveryIdRef.current = delId;
+    window.clearTimeout(fallbackTimerRef.current);
+
+    const prevBallIdx = current.innings.ballsBowled - 2;
+    const previousBallLabel =
+      prevBallIdx >= 0 ? current.innings.deliveries[prevBallIdx] : undefined;
+
+    const commentary = buildContextualCommentary({
+      runs: current.lastDeliveryResult.runs,
+      isWicket: current.lastDeliveryResult.isWicket,
+      ballsBowled: current.innings.ballsBowled,
+      maxBalls: current.innings.maxBalls,
+      wickets: current.innings.wickets,
+      maxWickets: current.innings.maxWickets,
+      target: current.innings.target,
+      superOverRound: current.innings.superOverRound,
+      totalRuns: current.innings.runs,
+      previousBallLabel,
+      previousCommentary: prevCommentaryRef.current,
+    });
+    prevCommentaryRef.current = commentary;
+
+    setDisplayedInnings(current.innings);
+    setDisplayedCommentary(commentary);
+    setDeliveryRevealed(true);
+  }, []);
+
+  // Keep displayedInnings synced outside DELIVERY_RESULT; trigger animation + fallback on DELIVERY_RESULT
+  useEffect(() => {
+    if (!match) return;
+
+    if (match.phase !== "DELIVERY_RESULT") {
+      setDisplayedInnings(match.innings);
+      if (match.phase === "STRATEGY_SELECTION" || match.phase === "INNINGS_START") {
+        setDisplayedCommentary("");
+        setDeliveryRevealed(false);
+      }
+      return;
+    }
+
+    if (!match.lastDeliveryResult) return;
     const delId = match.lastDeliveryResult.reveal.deliveryId;
     if (lastDeliveryIdRef.current === delId) return;
+
     lastDeliveryIdRef.current = delId;
     setDeliveryRevealed(false);
+    setDisplayedCommentary("");
     setAnimPreset(mapResultToPreset(match.lastDeliveryResult));
     setAnimTrigger((k) => k + 1);
-  }, [match]);
 
-  // Countdown timer synced to server deadlineMs + periodic server tick for bot / deadlines
+    // Reliable fallback if reduced motion is enabled or animation callback is skipped
+    window.clearTimeout(fallbackTimerRef.current);
+    fallbackTimerRef.current = window.setTimeout(() => {
+      revealDelivery();
+    }, 2200);
+  }, [match, revealDelivery]);
+
+  // Countdown timer synced to server deadlineMs + periodic server tick
   useEffect(() => {
     if (!match || !csrfToken) return;
     if (match.phase === "MATCH_FINISHED") return;
@@ -214,7 +279,6 @@ export default function PracticeMatchPage() {
 
     const secTimer = window.setInterval(updateCountdown, 300);
 
-    // Poll server tick while waiting on opponent / deadlines / auto-transitions
     const needsTick =
       match.phase === "TOSS_SELECTION" ||
       match.phase === "TOSS_DECISION" ||
@@ -236,7 +300,7 @@ export default function PracticeMatchPage() {
     };
   }, [match, csrfToken]);
 
-  // Auto-advance short transition screens (INNINGS_START, INNINGS_BREAK, SUPER_OVER)
+  // Auto-advance short transition screens
   useEffect(() => {
     if (!match || !csrfToken) return;
     if (
@@ -261,7 +325,7 @@ export default function PracticeMatchPage() {
     return () => window.clearTimeout(timer);
   }, [match, csrfToken]);
 
-  // Auto-advance after DELIVERY_RESULT animation completes
+  // Auto-advance ONLY after deliveryRevealed is true (post-impact + readable explanation)
   useEffect(() => {
     if (!match || !csrfToken || match.phase !== "DELIVERY_RESULT" || !deliveryRevealed) {
       return;
@@ -271,10 +335,11 @@ export default function PracticeMatchPage() {
         .then((next) => {
           setAnimPreset("idle");
           setDeliveryRevealed(false);
+          setDisplayedCommentary("");
           setMatch(next);
         })
         .catch(() => {});
-    }, 1800);
+    }, 2600);
 
     return () => window.clearTimeout(timer);
   }, [match, csrfToken, deliveryRevealed]);
@@ -341,6 +406,7 @@ export default function PracticeMatchPage() {
   const handleRestartPractice = async (sameOpponent: boolean) => {
     if (!match || !csrfToken) return;
     soundManager.stopAll();
+    window.clearTimeout(fallbackTimerRef.current);
     const next = await startPracticeMatch(
       {
         opponentTeamCode: sameOpponent ? match.opponentTeamCode : "random",
@@ -351,8 +417,12 @@ export default function PracticeMatchPage() {
       csrfToken,
     );
     lastDeliveryIdRef.current = null;
+    revealedDeliveryIdRef.current = null;
+    prevCommentaryRef.current = "";
+    setDisplayedCommentary("");
     setAnimPreset("idle");
     setDeliveryRevealed(false);
+    setDisplayedInnings(next.innings);
     setMatch(next);
   };
 
@@ -363,10 +433,6 @@ export default function PracticeMatchPage() {
     soundManager.stopAll();
     router.push("/");
   };
-
-  const handleContactOrImpact = useCallback(() => {
-    setDeliveryRevealed(true);
-  }, []);
 
   if (loading) {
     return (
@@ -413,15 +479,20 @@ export default function PracticeMatchPage() {
     match.phase === "ANSWER_LOCKED" ||
     match.phase === "DELIVERY_RESULT";
 
-  const resultFixture = toMatchResultFixture(match);
+  const activeInnings = displayedInnings ?? match.innings;
+  const opponentShortName =
+    IPL_TEAMS.find((t) => t.id === match.opponentTeamCode)?.shortName ?? "Opponent";
 
-  const prevInnings =
-    match.completedInnings[match.completedInnings.length - 1];
+  const resultFixture = toMatchResultFixture(match);
+  const prevInnings = match.completedInnings[match.completedInnings.length - 1];
+
+  const isQuestionRevealed =
+    match.phase === "DELIVERY_RESULT" && deliveryRevealed;
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-3 py-3 sm:px-6 sm:py-5 space-y-3">
-        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D6D2C5] pb-2.5 text-xs">
+      <div className="mx-auto max-w-[720px] px-3 py-2.5 sm:px-6 sm:py-4 space-y-2.5 sm:space-y-3">
+        <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D6D2C5] pb-2 text-xs">
           <div className="flex items-center gap-2.5">
             <button
               type="button"
@@ -468,178 +539,176 @@ export default function PracticeMatchPage() {
           </div>
         </header>
 
-        <AnimatePresence mode="wait">
-          <motion.div
-            key={match.phase}
-            initial={{ opacity: 0, y: 4 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -4 }}
-            transition={{ duration: 0.18 }}
-            className="space-y-3"
-          >
-            {(match.phase === "TOSS_SELECTION" || match.phase === "TOSS_DECISION") && (
-              <CoinTossOverlay
-                phase={
-                  match.phase === "TOSS_SELECTION"
-                    ? "toss_selection"
-                    : "bat_bowl_selection"
-                }
-                selectedSide={match.toss.userCalledSide ?? "heads"}
-                revealedSide={match.toss.revealedSide ?? "heads"}
-                selectionTimerSeconds={secondsLeft}
-                decisionTimerSeconds={secondsLeft}
-                selectedBatBowl="bat"
-                triggerKey={1}
-                onSelectSide={(s) => void handleCallToss(s)}
-                onSelectBatBowl={(c) => void handleTossDecision(c)}
-              />
-            )}
+        {(match.phase === "TOSS_SELECTION" || match.phase === "TOSS_DECISION") && (
+          <CoinTossOverlay
+            phase={
+              match.phase === "TOSS_SELECTION"
+                ? "toss_selection"
+                : "bat_bowl_selection"
+            }
+            selectedSide={match.toss.userCalledSide ?? "heads"}
+            revealedSide={match.toss.revealedSide ?? "heads"}
+            selectionTimerSeconds={secondsLeft}
+            decisionTimerSeconds={secondsLeft}
+            selectedBatBowl="bat"
+            triggerKey={1}
+            onSelectSide={(s) => void handleCallToss(s)}
+            onSelectBatBowl={(c) => void handleTossDecision(c)}
+          />
+        )}
 
-            {isInningsTransition && (
-              <InningsTransitionCard
-                kind={
-                  match.phase === "INNINGS_BREAK"
-                    ? "innings_break"
-                    : match.phase === "SUPER_OVER"
-                      ? "super_over"
-                      : match.innings.target !== null
-                        ? "target_chase"
-                        : "first_innings"
-                }
-                battingTeamId={
-                  (match.role === "batting"
-                    ? match.userTeamCode
-                    : match.opponentTeamCode) as TeamId
-                }
-                bowlingTeamId={
-                  (match.role === "batting"
-                    ? match.opponentTeamCode
-                    : match.userTeamCode) as TeamId
-                }
-                firstInningsRuns={prevInnings?.runs ?? 0}
-                firstInningsWickets={prevInnings?.wickets ?? 0}
-                firstInningsOvers={prevInnings?.overs ?? "1.0"}
-                fours={prevInnings?.fours ?? 0}
-                sixes={prevInnings?.sixes ?? 0}
-                target={match.innings.target ?? (prevInnings ? prevInnings.runs + 1 : 1)}
-                countdownSeconds={secondsLeft}
-              />
-            )}
+        {isInningsTransition && (
+          <InningsTransitionCard
+            kind={
+              match.phase === "INNINGS_BREAK"
+                ? "innings_break"
+                : match.phase === "SUPER_OVER"
+                  ? "super_over"
+                  : match.innings.target !== null
+                    ? "target_chase"
+                    : "first_innings"
+            }
+            battingTeamId={
+              (match.role === "batting"
+                ? match.userTeamCode
+                : match.opponentTeamCode) as TeamId
+            }
+            bowlingTeamId={
+              (match.role === "batting"
+                ? match.opponentTeamCode
+                : match.userTeamCode) as TeamId
+            }
+            firstInningsRuns={prevInnings?.runs ?? 0}
+            firstInningsWickets={prevInnings?.wickets ?? 0}
+            firstInningsOvers={prevInnings?.overs ?? "1.0"}
+            fours={prevInnings?.fours ?? 0}
+            sixes={prevInnings?.sixes ?? 0}
+            target={match.innings.target ?? (prevInnings ? prevInnings.runs + 1 : 1)}
+            countdownSeconds={secondsLeft}
+          />
+        )}
 
-            {isActiveDelivery && (
-              <>
-                <ScoreboardBar
-                  userTeamId={match.userTeamCode as TeamId}
-                  opponentTeamId={match.opponentTeamCode as TeamId}
-                  role={match.role}
-                  runs={match.innings.runs}
-                  wickets={match.innings.wickets}
-                  ballsBowled={match.innings.ballsBowled}
-                  target={match.innings.target}
-                />
+        {isActiveDelivery && (
+          <div className="space-y-2.5 sm:space-y-3">
+            <ScoreboardBar
+              userTeamId={match.userTeamCode as TeamId}
+              opponentTeamId={match.opponentTeamCode as TeamId}
+              role={match.role}
+              runs={activeInnings.runs}
+              wickets={activeInnings.wickets}
+              ballsBowled={activeInnings.ballsBowled}
+              target={activeInnings.target}
+            />
 
-                <CricketGround
-                  preset={animPreset}
-                  triggerKey={animTrigger}
-                  vibrationEnabled={vibrationEnabled}
-                  onContactOrImpact={handleContactOrImpact}
-                />
+            <CricketGround
+              preset={animPreset}
+              triggerKey={animTrigger}
+              vibrationEnabled={vibrationEnabled}
+              onContactOrImpact={revealDelivery}
+            />
 
-                <DeliveryHistory
-                  deliveries={match.innings.deliveries.map((label, idx) => ({
-                    ballNumber: idx + 1,
-                    label,
-                  }))}
-                  latestBallIndex={match.innings.ballsBowled - 1}
-                />
+            <DeliveryHistory
+              deliveries={activeInnings.deliveries.map((label, idx) => ({
+                ballNumber: idx + 1,
+                label,
+              }))}
+              latestBallIndex={activeInnings.ballsBowled - 1}
+            />
 
-                {match.phase === "DELIVERY_RESULT" &&
-                  deliveryRevealed &&
-                  match.lastDeliveryResult && (
-                    <div className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2">
-                      <span
-                        className={cn(
-                          "font-editorial text-sm font-bold",
-                          match.lastDeliveryResult.isWicket
-                            ? "text-[#AB422B]"
-                            : "text-[#185440]",
-                        )}
-                      >
-                        {match.lastDeliveryResult.label}
-                      </span>
-                      <span className="text-[#65685F]">
-                        {match.lastDeliveryResult.explanation}
-                      </span>
-                    </div>
+            {isQuestionRevealed && displayedCommentary && (
+              <div className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2 text-xs flex flex-wrap items-baseline justify-between gap-2">
+                <span
+                  className={cn(
+                    "font-editorial text-sm font-bold",
+                    match.lastDeliveryResult?.isWicket
+                      ? "text-[#AB422B]"
+                      : "text-[#185440]",
                   )}
-
-                <StrategySelector
-                  role={match.role}
-                  selectedStrategy={match.selectedStrategy ?? "balanced"}
-                  defensiveLeft={match.innings.defensiveLeft}
-                  timerSeconds={secondsLeft}
-                  showTimer={match.phase === "STRATEGY_SELECTION"}
-                  disabled={match.phase !== "STRATEGY_SELECTION"}
-                  onSelectStrategy={(s) => void handleSelectStrategy(s)}
-                />
-
-                {match.question && (
-                  <QuestionCard
-                    category={match.question.category}
-                    countdownSeconds={secondsLeft}
-                    maxCountdownSeconds={maxQuestionSeconds}
-                    showTimer={match.phase === "QUESTION_ACTIVE"}
-                    questionText={match.question.questionText}
-                    options={match.question.options.map((o) => o.text)}
-                    correctIndex={
-                      match.lastDeliveryResult
-                        ? match.question.options.findIndex(
-                            (o) =>
-                              o.tempId ===
-                              match.lastDeliveryResult?.reveal.correctOptionTempId,
-                          )
-                        : -1
-                    }
-                    explanation={match.lastDeliveryResult?.reveal.explanation ?? ""}
-                    phase={
-                      match.phase === "QUESTION_ACTIVE"
-                        ? "question_active"
-                        : match.phase === "ANSWER_LOCKED"
-                          ? "answer_locked"
-                          : "delivery_result"
-                    }
-                    answerStatus={
-                      match.phase === "DELIVERY_RESULT"
-                        ? "answer_revealed"
-                        : match.userAnswerLocked
-                          ? "waiting_for_opponent"
-                          : "thinking"
-                    }
-                    lockedOptionIndex={
-                      match.lockedOptionTempId
-                        ? match.question.options.findIndex(
-                            (o) => o.tempId === match.lockedOptionTempId,
-                          )
-                        : null
-                    }
-                    opponentAnswered={match.opponentAnswered}
-                    resultSummary={match.lastDeliveryResult?.explanation ?? ""}
-                    onSelectOption={(idx) => void handleSelectOption(idx)}
-                  />
-                )}
-              </>
+                >
+                  {displayedCommentary}
+                </span>
+                <span className="text-[#65685F]">
+                  {match.lastDeliveryResult?.explanation}
+                </span>
+              </div>
             )}
 
-            {match.phase === "MATCH_FINISHED" && resultFixture && (
-              <MatchResultCard
-                fixture={resultFixture}
-                isPractice={true}
-                onPlayAgain={() => void handleRestartPractice(false)}
-                onRematch={() => void handleRestartPractice(true)}
+            <StrategySelector
+              role={match.role}
+              opponentShortName={opponentShortName}
+              selectedStrategy={match.selectedStrategy ?? "balanced"}
+              defensiveLeft={activeInnings.defensiveLeft}
+              timerSeconds={secondsLeft}
+              showTimer={match.phase === "STRATEGY_SELECTION"}
+              disabled={match.phase !== "STRATEGY_SELECTION"}
+              onSelectStrategy={(s) => void handleSelectStrategy(s)}
+            />
+
+            {match.question && (
+              <QuestionCard
+                category={match.question.category}
+                countdownSeconds={secondsLeft}
+                maxCountdownSeconds={maxQuestionSeconds}
+                showTimer={match.phase === "QUESTION_ACTIVE"}
+                questionText={match.question.questionText}
+                options={match.question.options.map((o) => o.text)}
+                correctIndex={
+                  isQuestionRevealed && match.lastDeliveryResult
+                    ? match.question.options.findIndex(
+                        (o) =>
+                          o.tempId ===
+                          match.lastDeliveryResult?.reveal.correctOptionTempId,
+                      )
+                    : -1
+                }
+                explanation={
+                  isQuestionRevealed
+                    ? match.lastDeliveryResult?.reveal.explanation ?? ""
+                    : ""
+                }
+                phase={
+                  match.phase === "QUESTION_ACTIVE"
+                    ? "question_active"
+                    : isQuestionRevealed
+                      ? "delivery_result"
+                      : "answer_locked"
+                }
+                answerStatus={
+                  isQuestionRevealed
+                    ? "answer_revealed"
+                    : match.phase === "DELIVERY_RESULT"
+                      ? "both_answered"
+                      : match.userAnswerLocked
+                        ? "waiting_for_opponent"
+                        : "thinking"
+                }
+                lockedOptionIndex={
+                  match.lockedOptionTempId
+                    ? match.question.options.findIndex(
+                        (o) => o.tempId === match.lockedOptionTempId,
+                      )
+                    : null
+                }
+                opponentAnswered={match.opponentAnswered}
+                resultSummary={
+                  isQuestionRevealed
+                    ? match.lastDeliveryResult?.explanation ?? ""
+                    : ""
+                }
+                onSelectOption={(idx) => void handleSelectOption(idx)}
               />
             )}
-          </motion.div>
-        </AnimatePresence>
+          </div>
+        )}
+
+        {match.phase === "MATCH_FINISHED" && resultFixture && (
+          <MatchResultCard
+            fixture={resultFixture}
+            isPractice={true}
+            onPlayAgain={() => void handleRestartPractice(false)}
+            onRematch={() => void handleRestartPractice(true)}
+          />
+        )}
       </div>
 
       {/* Exit Confirmation Modal */}

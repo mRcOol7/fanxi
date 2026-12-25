@@ -6,6 +6,7 @@ import { cn } from "@/utils/cn";
 
 interface StrategySelectorProps {
   role: PreviewRole;
+  opponentShortName?: string;
   selectedStrategy: PublicStrategy;
   defensiveLeft: number;
   timerSeconds: number;
@@ -22,6 +23,7 @@ const STRATEGIES: Array<{ id: PublicStrategy; label: string }> = [
 
 export function StrategySelector({
   role,
+  opponentShortName = "Opponent",
   selectedStrategy,
   defensiveLeft,
   timerSeconds,
@@ -30,16 +32,18 @@ export function StrategySelector({
   onSelectStrategy,
 }: StrategySelectorProps) {
   if (role === "bowling") {
+    const stratName =
+      selectedStrategy.charAt(0).toUpperCase() + selectedStrategy.slice(1);
     return (
       <section
         aria-label="Opponent Strategy"
-        className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2.5 sm:px-4"
+        className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2 sm:px-4"
       >
         <div className="flex items-center justify-between gap-2 text-xs">
-          <span className="text-[#65685F]">
+          <span className="font-medium text-[#20251F]">
             {showTimer
-              ? "Opponent is choosing a batting strategy."
-              : "Opponent strategy locked."}
+              ? `${opponentShortName} is choosing a batting strategy.`
+              : `${opponentShortName} selected ${stratName}`}
           </span>
           {showTimer && (
             <span className="font-semibold text-[#185440] tabular-nums">

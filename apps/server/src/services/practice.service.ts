@@ -62,6 +62,7 @@ interface PracticeSession {
   botPlannedAnswer: BotPlannedAnswer | null;
   botSubmittedThisBall: boolean;
   userLockedTempId: string | null;
+  currentBallStrategy: BattingStrategy | null;
   lastResult: {
     runs: number;
     isWicket: boolean;
@@ -210,6 +211,7 @@ export async function startPracticeMatch(
     botPlannedAnswer: null,
     botSubmittedThisBall: false,
     userLockedTempId: null,
+    currentBallStrategy: null,
     lastResult: null,
     auditByBallKey: new Map(),
     userTimeouts: 0,
@@ -312,6 +314,7 @@ export function advancePracticeMatch(
     session.lastResult = null;
     session.activeDelivery = null;
     session.userLockedTempId = null;
+    session.currentBallStrategy = null;
     session.botSubmittedThisBall = false;
     session.botPlannedAnswer = null;
 
@@ -351,6 +354,7 @@ export function selectPracticeStrategy(
   }
 
   const broadcast = session.engine.selectStrategy(playerId, strategy);
+  session.currentBallStrategy = strategy;
   activateQuestionState(session, broadcast);
   return serializeSession(session);
 }
@@ -406,12 +410,14 @@ function enterStrategyOrBotStrategy(
       defensiveLeft: innings.defensiveLimit - innings.defensiveUsed,
     });
     const broadcast = session.engine.selectStrategy(BOT_PLAYER_ID, botStrategy);
+    session.currentBallStrategy = botStrategy;
     activateQuestionState(session, broadcast);
   } else {
     session.phase = "STRATEGY_SELECTION";
     session.deadlineMs = strategyDeadlineMs;
     session.activeDelivery = null;
     session.userLockedTempId = null;
+    session.currentBallStrategy = null;
     session.lastResult = null;
   }
 }
@@ -465,6 +471,7 @@ function syncSessionTimers(session: PracticeSession): void {
 
   if (session.phase === "STRATEGY_SELECTION" && session.deadlineMs && now >= session.deadlineMs) {
     const broadcast = session.engine.resolveStrategyTimeout();
+    session.currentBallStrategy = "balanced";
     activateQuestionState(session, broadcast);
     return;
   }
@@ -693,7 +700,8 @@ function serializeSession(session: PracticeSession): PracticePublicState {
   });
 
   const lastBall = inn?.balls[inn.balls.length - 1];
-  const selectedStrategy: BattingStrategy | null = lastBall?.strategy ?? null;
+  const selectedStrategy: BattingStrategy | null =
+    session.currentBallStrategy ?? lastBall?.strategy ?? null;
 
   const completedInnings = session.engine
     .getCompletedNormalInnings()

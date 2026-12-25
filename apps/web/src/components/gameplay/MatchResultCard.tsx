@@ -145,9 +145,11 @@ export function MatchResultCard({
           </div>
         )}
 
-        {/* Phase 10 Rating Placeholder */}
+        {/* Phase 10 / Practice Rating Note */}
         <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">
-          Rating updates will appear here once ranked play is enabled.
+          {isPractice
+            ? "Practice match · Your ratings remain unchanged."
+            : "Rating updates will appear here once ranked play is enabled."}
         </p>
       </section>
 
@@ -308,7 +310,7 @@ function ScorecardTable({
     { label: "Wickets Lost", valA: a.wicketsLost, valB: b.wicketsLost },
     { label: "Wickets Taken", valA: a.wicketsTaken, valB: b.wicketsTaken },
     { label: "Fours / Sixes", valA: `${a.fours} / ${a.sixes}`, valB: `${b.fours} / ${b.sixes}` },
-    { label: "Dot Balls", valA: a.dotBalls, valB: b.dotBalls },
+    { label: "Dot Balls (Bowling)", valA: a.dotBalls, valB: b.dotBalls },
     { label: "Strike Rate", valA: a.strikeRate, valB: b.strikeRate },
     { label: "Bowling Economy", valA: a.bowlingEconomy, valB: b.bowlingEconomy },
     { label: "Correct / Wrong", valA: `${a.correctAnswers} / ${a.incorrectAnswers}`, valB: `${b.correctAnswers} / ${b.incorrectAnswers}` },
