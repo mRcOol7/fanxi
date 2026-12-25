@@ -1,0 +1,90 @@
+import { prisma } from "../config/database";
+import { QUESTION_CATEGORIES } from "./categories";
+
+export interface QuestionBankStats {
+  total: number;
+  approved: number;
+  pendingReview: number;
+  rejected: number;
+  duplicateRejections: number;
+  byCategory: Record<string, { total: number; easy: number; medium: number; hard: number; approved: number }>;
+  byDifficulty: { easy: number; medium: number; hard: number };
+  insufficientForStandard: string[];
+  insufficientForAdvanced: string[];
+}
+
+export async function getQuestionBankStats(): Promise<QuestionBankStats> {
+  const [questions, imports] = await Promise.all([
+    prisma.question.findMany({
+      where: { isActive: true },
+      select: {
+        difficulty: true,
+        reviewStatus: true,
+        category: { select: { name: true } },
+      },
+    }),
+    prisma.questionImport.findMany({
+      select: { duplicateCount: true },
+    }),
+  ]);
+
+  const byCategory: QuestionBankStats["byCategory"] = {};
+  for (const cat of QUESTION_CATEGORIES) {
+    byCategory[cat.name] = { total: 0, easy: 0, medium: 0, hard: 0, approved: 0 };
+  }
+
+  let approved = 0;
+  let pendingReview = 0;
+  let rejected = 0;
+  const byDifficulty = { easy: 0, medium: 0, hard: 0 };
+
+  for (const q of questions) {
+    if (q.reviewStatus === "approved") approved += 1;
+    else if (q.reviewStatus === "pending_review") pendingReview += 1;
+    else rejected += 1;
+
+    byDifficulty[q.difficulty] += 1;
+
+    const bucket = byCategory[q.category.name] ?? {
+      total: 0,
+      easy: 0,
+      medium: 0,
+      hard: 0,
+      approved: 0,
+    };
+    bucket.total += 1;
+    if (q.reviewStatus === "approved") {
+      bucket.approved += 1;
+      bucket[q.difficulty] += 1;
+    }
+    byCategory[q.category.name] = bucket;
+  }
+
+  // Standard match (12 questions): 4 easy, 6 medium, 2 hard approved
+  // Advanced match (12 questions): 4 medium, 8 hard approved
+  const insufficientForStandard: string[] = [];
+  const insufficientForAdvanced: string[] = [];
+
+  for (const [name, counts] of Object.entries(byCategory)) {
+    if (counts.easy < 4 || counts.medium < 6 || counts.hard < 2) {
+      insufficientForStandard.push(name);
+    }
+    if (counts.medium < 4 || counts.hard < 8) {
+      insufficientForAdvanced.push(name);
+    }
+  }
+
+  const duplicateRejections = imports.reduce((sum, row) => sum + row.duplicateCount, 0);
+
+  return {
+    total: questions.length,
+    approved,
+    pendingReview,
+    rejected,
+    duplicateRejections,
+    byCategory,
+    byDifficulty,
+    insufficientForStandard,
+    insufficientForAdvanced,
+  };
+}

@@ -1,0 +1,100 @@
+import path from "path";
+import { disconnectPostgres } from "../config/database";
+import { ensureCategoriesAndSources } from "./categories";
+import { importCricsheetDirectory } from "./cricsheet.importer";
+import { importQuestionsFromFile } from "./file.importer";
+import { generateMathBatch } from "./math.generator";
+import { importFromOpenTdb } from "./opentdb.importer";
+import { getQuestionBankStats } from "./stats";
+import { recordImportBatch, saveQuestionCandidate } from "./store";
+
+async function runSeed(): Promise<void> {
+  const { categoriesByName, sourcesByKey } = await ensureCategoriesAndSources();
+
+  // 1. Seed curated original questions
+  const originalPath = path.resolve(__dirname, "data", "original-questions.json");
+  const originalSummary = await importQuestionsFromFile(originalPath, "original");
+  console.log(
+    `Original bank: imported=${originalSummary.imported}, duplicate=${originalSummary.duplicate}, rejected=${originalSummary.rejected}`,
+  );
+
+  // 2. Seed deterministic math generator batch (30 per difficulty = 90 total)
+  const mathCandidates = generateMathBatch(30, 202601);
+  let imported = 0;
+  let duplicate = 0;
+  let rejected = 0;
+  for (const candidate of mathCandidates) {
+    const res = await saveQuestionCandidate(candidate, categoriesByName, sourcesByKey);
+    if (res.outcome === "imported") imported += 1;
+    else if (res.outcome === "duplicate") duplicate += 1;
+    else rejected += 1;
+  }
+  await recordImportBatch(sourcesByKey.get("math")!, {
+    batchKey: "math:seed:v1",
+    imported,
+    duplicate,
+    rejected,
+    status: "completed",
+  });
+  console.log(
+    `Math generator: imported=${imported}, duplicate=${duplicate}, rejected=${rejected}`,
+  );
+}
+
+async function runImport(args: string[]): Promise<void> {
+  const source = args[0] ?? "opentdb";
+
+  if (source === "opentdb") {
+    const amountArg = args[1] ? Number(args[1]) : 15;
+    const summary = await importFromOpenTdb({ amountPerCategory: amountArg });
+    console.log("OpenTDB import:", summary);
+    return;
+  }
+
+  if (source === "cricsheet") {
+    const dir = args[1] ?? path.resolve(process.cwd(), "data", "ipl_json");
+    const maxMatches = args[2] ? Number(args[2]) : 50;
+    const summary = await importCricsheetDirectory(dir, maxMatches);
+    console.log("Cricsheet import:", summary);
+    return;
+  }
+
+  if (source === "file") {
+    const file = args[1];
+    if (!file) {
+      throw new Error("Usage: pnpm questions:import file <path-to-json-or-csv>");
+    }
+    const summary = await importQuestionsFromFile(file, "original");
+    console.log("File import:", summary);
+    return;
+  }
+
+  throw new Error(`Unknown import source: ${source}. Use opentdb | cricsheet | file`);
+}
+
+async function runStats(): Promise<void> {
+  const stats = await getQuestionBankStats();
+  console.log(JSON.stringify(stats, null, 2));
+}
+
+async function main(): Promise<void> {
+  const [command, ...rest] = process.argv.slice(2);
+  try {
+    if (command === "seed") {
+      await runSeed();
+    } else if (command === "import") {
+      await runImport(rest);
+    } else if (command === "stats") {
+      await runStats();
+    } else {
+      throw new Error(`Unknown command: ${command}. Use seed | import | stats`);
+    }
+  } finally {
+    await disconnectPostgres();
+  }
+}
+
+main().catch((err) => {
+  console.error(err);
+  process.exit(1);
+});

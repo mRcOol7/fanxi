@@ -7,6 +7,25 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+enum QuestionDifficulty {
+  easy
+  medium
+  hard
+}
+
+enum QuestionReviewStatus {
+  approved
+  pending_review
+  rejected
+}
+
+enum QuestionSourceType {
+  opentdb
+  original
+  cricsheet
+  generated
+}
+
 model Team {
   id           String   @id @default(uuid())
   code         String   @unique
@@ -35,11 +54,12 @@ model AnonymousPlayer {
   createdAt         DateTime @default(now())
   lastActiveAt      DateTime @default(now())
 
-  selectedTeam   Team?              @relation(fields: [selectedTeamId], references: [id])
-  sessions       PlayerSession[]
-  memberships    TeamMembership[]
-  preferences    PlayerPreferences?
-  recoveryTokens RecoveryToken[]
+  selectedTeam    Team?                   @relation(fields: [selectedTeamId], references: [id])
+  sessions        PlayerSession[]
+  memberships     TeamMembership[]
+  preferences     PlayerPreferences?
+  recoveryTokens  RecoveryToken[]
+  questionHistory PlayerQuestionHistory[]
 
   @@index([selectedTeamId])
 }
@@ -97,4 +117,124 @@ model RecoveryToken {
   player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
   @@index([playerId])
+}
+
+model Category {
+  id        String   @id @default(uuid())
+  slug      String   @unique
+  name      String   @unique
+  isActive  Boolean  @default(true)
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  questions Question[]
+}
+
+model QuestionSource {
+  id          String             @id @default(uuid())
+  name        String             @unique
+  type        QuestionSourceType
+  sourceUrl   String?
+  license     String?
+  attribution String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  questions Question[]
+  imports   QuestionImport[]
+}
+
+model Question {
+  id              String               @id @default(uuid())
+  text            String
+  categoryId      String
+  difficulty      QuestionDifficulty
+  language        String               @default("en")
+  correctOptionId String?
+  explanation     String?
+  sourceId        String
+  sourceName      String
+  sourceUrl       String?
+  license         String?
+  textHash        String
+  duplicateHash   String               @unique
+  reviewStatus    QuestionReviewStatus @default(pending_review)
+  isActive        Boolean              @default(true)
+  createdAt       DateTime             @default(now())
+  updatedAt       DateTime             @updatedAt
+
+  category     Category                @relation(fields: [categoryId], references: [id])
+  source       QuestionSource          @relation(fields: [sourceId], references: [id])
+  options      QuestionOption[]
+  translations QuestionTranslation[]
+  history      PlayerQuestionHistory[]
+
+  @@index([categoryId, difficulty, reviewStatus, isActive])
+  @@index([textHash])
+  @@index([sourceId])
+}
+
+model QuestionOption {
+  id           String  @id @default(uuid())
+  questionId   String
+  canonicalKey String
+  text         String
+  isCorrect    Boolean @default(false)
+  sortOrder    Int
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, canonicalKey])
+  @@index([questionId])
+}
+
+model QuestionTranslation {
+  id                 String               @id @default(uuid())
+  questionId         String
+  language           String
+  text               String
+  optionTranslations Json
+  explanation        String?
+  reviewStatus       QuestionReviewStatus @default(pending_review)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @updatedAt
+
+  question Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@unique([questionId, language])
+  @@index([language, reviewStatus])
+}
+
+model PlayerQuestionHistory {
+  id                String   @id @default(uuid())
+  playerId          String
+  questionId        String
+  matchId           String?
+  answeredCorrectly Boolean?
+  seenAt            DateTime @default(now())
+
+  player   AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, seenAt])
+  @@index([questionId])
+}
+
+model QuestionImport {
+  id             String    @id @default(uuid())
+  sourceId       String
+  batchKey       String    @unique
+  status         String
+  importedCount  Int       @default(0)
+  rejectedCount  Int       @default(0)
+  duplicateCount Int       @default(0)
+  errorMessage   String?
+  metadata       Json?
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+
+  source QuestionSource @relation(fields: [sourceId], references: [id])
+
+  @@index([sourceId, startedAt])
 }

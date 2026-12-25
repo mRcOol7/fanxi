@@ -71,3 +71,31 @@ export interface UpdatePreferencesRequest {
   soundEnabled?: boolean;
   language?: string;
 }
+
+/**
+ * Safe public delivery types — never include answer keys, permanent option IDs,
+ * source internals, or explanations prior to delivery closure.
+ */
+export interface PublicDeliveryOption {
+  tempId: string;
+  text: string;
+}
+
+export interface PublicDeliveryPayload {
+  deliveryId: string;
+  inningsNumber: 1 | 2;
+  ballNumber: number;
+  category: string;
+  difficulty: "easy" | "medium" | "hard";
+  language: string;
+  questionText: string;
+  options: PublicDeliveryOption[];
+  issuedAt: string;
+}
+
+export interface PublicDeliveryRevealPayload {
+  deliveryId: string;
+  correctOptionTempId: string;
+  correctAnswerText: string;
+  explanation: string | null;
+}
