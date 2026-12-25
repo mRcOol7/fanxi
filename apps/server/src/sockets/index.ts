@@ -21,14 +21,19 @@ import {
 } from "../matchmaking/queue.service";
 import {
   cancelMatchRoom,
+  cancelRematch,
+  formatRematchForViewer,
   joinAndReadyMatchRoom,
   markPlayerDisconnectedInMatch,
   markPlayerReconnectedInMatch,
+  requestRematch,
+  respondRematch,
   selectBattingStrategy,
   submitDeliveryAnswer,
   submitTossCall,
   submitTossDecision,
   tickActiveMatchRooms,
+  tickActiveRematches,
   toPublicMatchState,
   type MultiplayerRoomRecord,
 } from "../matchmaking/room.service";
@@ -83,6 +88,11 @@ const submitAnswerSchema = z.object({
   optionTempId: z.string().trim().min(1).max(60),
 });
 
+const rematchRespondSchema = z.object({
+  matchId: z.string().trim().min(1).max(80),
+  accept: z.boolean(),
+});
+
 let ioInstance: TypedSocketServer | null = null;
 let matchmakingInterval: NodeJS.Timeout | null = null;
 let roomTickInterval: NodeJS.Timeout | null = null;
@@ -109,8 +119,22 @@ async function dispatchRoomTickCycle(): Promise<void> {
       const snapshot = await getPresenceSnapshot();
       broadcastPresence(snapshot);
     }
-  } catch {
-    // Graceful no-op on transient Redis error
+
+    const expiredRematches = await tickActiveRematches();
+    for (const { room, record } of expiredRematches) {
+      ioInstance.to(`player:${room.playerA.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+        matchId: room.matchId,
+        rematch: formatRematchForViewer(record, "A"),
+      });
+      ioInstance.to(`player:${room.playerB.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+        matchId: room.matchId,
+        rematch: formatRematchForViewer(record, "B"),
+      });
+    }
+  } catch (err) {
+    logger.warn(
+      `dispatchRoomTickCycle error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`,
+    );
   }
 }
 
@@ -560,6 +584,85 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
           const snapshot = await getPresenceSnapshot();
           broadcastPresence(snapshot);
         }
+      } catch {
+        // ignore
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.REMATCH_REQUEST, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+
+      try {
+        const { room, record } = await requestRematch(
+          parsed.data.matchId,
+          socket.data.playerId,
+        );
+        io.to(`player:${room.playerA.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "A"),
+        });
+        io.to(`player:${room.playerB.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "B"),
+        });
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "REMATCH_FAILED",
+          message: err instanceof Error ? err.message : "Could not request rematch.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.REMATCH_RESPOND, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = rematchRespondSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+
+      try {
+        const { room, record } = await respondRematch(
+          parsed.data.matchId,
+          socket.data.playerId,
+          parsed.data.accept,
+        );
+        io.to(`player:${room.playerA.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "A"),
+        });
+        io.to(`player:${room.playerB.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "B"),
+        });
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "REMATCH_FAILED",
+          message: err instanceof Error ? err.message : "Could not respond to rematch.",
+        });
+      }
+    });
+
+    socket.on(SOCKET_EVENTS.REMATCH_CANCEL, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+
+      try {
+        const { room, record } = await cancelRematch(
+          parsed.data.matchId,
+          socket.data.playerId,
+        );
+        io.to(`player:${room.playerA.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "A"),
+        });
+        io.to(`player:${room.playerB.playerId}`).emit(SOCKET_EVENTS.REMATCH_STATE, {
+          matchId: room.matchId,
+          rematch: formatRematchForViewer(record, "B"),
+        });
       } catch {
         // ignore
       }

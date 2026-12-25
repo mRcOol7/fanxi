@@ -283,6 +283,22 @@ export type MultiplayerMatchPhase =
   | "MATCH_FINISHED"
   | "CANCELLED";
 
+export interface MultiplayerCompletedBall {
+  ballNumber: number;
+  overNotation: string;
+  category: string;
+  questionText: string;
+  strategy: "Defensive" | "Balanced" | "Aggressive";
+  userOutcome: "Correct" | "Wrong" | "Timeout";
+  opponentOutcome: "Correct" | "Wrong" | "Timeout";
+  userSelectedAnswer: string | null;
+  opponentSelectedAnswer: string | null;
+  correctAnswer: string;
+  explanation: string | null;
+  resultLabel: string;
+  updatedScore: string;
+}
+
 export interface MultiplayerInningsSummary {
   label: string;
   inningsNumber: 1 | 2;
@@ -296,6 +312,14 @@ export interface MultiplayerInningsSummary {
   fours: number;
   sixes: number;
   target: number | null;
+  balls: MultiplayerCompletedBall[];
+}
+
+export interface MultiplayerRematchState {
+  status: "idle" | "sent" | "received" | "declined" | "expired" | "accepted";
+  expiresAtMs: number | null;
+  newMatchId: string | null;
+  message: string | null;
 }
 
 export type MultiplayerOutcomePreset =
@@ -350,6 +374,8 @@ export interface MultiplayerDeliveryPublicState {
 
 export interface MultiplayerMatchStatePayload {
   matchId: string;
+  matchType: "random" | "rematch";
+  rankedEligible: boolean;
   phase: MultiplayerMatchPhase;
   category: string;
   difficultyMode: "Standard" | "Advanced";
@@ -406,6 +432,9 @@ export interface MultiplayerMatchStatePayload {
       | "defended_target"
       | "super_over_win"
       | "drawn_after_super_overs";
+    teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
+    superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
   } | null;
+  rematch: MultiplayerRematchState | null;
   cancellationReason: string | null;
 }

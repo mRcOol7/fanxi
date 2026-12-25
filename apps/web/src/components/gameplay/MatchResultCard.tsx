@@ -58,13 +58,17 @@ export function MatchResultCard({
         typeof navigator.canShare === "function" &&
         navigator.canShare({ files: [file] })
       ) {
-        await navigator.share({
-          title: "FanXI — Brain Cricket",
-          text: fixture.headline,
-          files: [file],
-        });
-        setShareStatus("Shared.");
-        return;
+        try {
+          await navigator.share({
+            title: "FanXI — Brain Cricket",
+            text: fixture.headline,
+            files: [file],
+          });
+          setShareStatus("Shared.");
+          return;
+        } catch {
+          // Fall back to PNG download if native share sheet is unavailable
+        }
       }
 
       const url = URL.createObjectURL(blob);

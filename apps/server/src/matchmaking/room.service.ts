@@ -1,13 +1,16 @@
-import { randomBytes, randomInt } from "crypto";
+import { randomBytes, randomInt, randomUUID } from "crypto";
 import type {
   BatBowlChoice,
   CoinSide,
+  MultiplayerCompletedBall,
   MultiplayerDeliveryPublicState,
   MultiplayerInningsPlayerStats,
   MultiplayerInningsSummary,
   MultiplayerMatchPhase,
   MultiplayerMatchStatePayload,
   MultiplayerOutcomePreset,
+  MultiplayerRematchState,
+  PracticeTeamScorecard,
 } from "@fanxi/shared";
 import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
@@ -44,7 +47,13 @@ const RESULT_DISPLAY_MS = 2600;
 const DISCONNECT_GRACE_MS = 5000;
 
 const ROOMS_SET_KEY = "fanxi:mm:rooms";
+const REMATCH_SET_KEY = "fanxi:mm:rematches";
 const ACTIVE_MATCHES_SET_KEY = "fanxi:active_matches";
+const REMATCH_TTL_MS = 15_000;
+
+function rematchKey(matchId: string): string {
+  return `fanxi:mm:rematch:${matchId}`;
+}
 
 function roomKey(matchId: string): string {
   return `fanxi:mm:room:${matchId}`;
@@ -118,6 +127,27 @@ interface InternalActiveDelivery {
   revealed: boolean;
 }
 
+export interface InternalCompletedBallRecord {
+  ballNumber: number;
+  overNotation: string;
+  category: string;
+  questionId: string | null;
+  questionText: string;
+  strategy: "Defensive" | "Balanced" | "Aggressive";
+  batterRole: "A" | "B";
+  bowlerRole: "A" | "B";
+  outcomeA: "Correct" | "Wrong" | "Timeout";
+  outcomeB: "Correct" | "Wrong" | "Timeout";
+  selectedA: string | null;
+  selectedB: string | null;
+  correctAnswer: string;
+  explanation: string | null;
+  runs: number;
+  isWicket: boolean;
+  resultLabel: string;
+  updatedScore: string;
+}
+
 export interface InternalInningsRecord {
   number: 1 | 2;
   superOverRound: number;
@@ -136,10 +166,15 @@ export interface InternalInningsRecord {
   deliveries: string[];
   statsA: MultiplayerInningsPlayerStats;
   statsB: MultiplayerInningsPlayerStats;
+  strategiesA: { defensive: number; balanced: number; aggressive: number };
+  strategiesB: { defensive: number; balanced: number; aggressive: number };
+  ballRecords: InternalCompletedBallRecord[];
 }
 
 export interface MultiplayerRoomRecord {
   matchId: string;
+  matchType: "random" | "rematch";
+  rankedEligible: boolean;
   phase: MultiplayerMatchPhase;
   category: string;
   difficultyMode: "Standard" | "Advanced";
@@ -158,12 +193,25 @@ export interface MultiplayerRoomRecord {
   } | null;
   normalFirstBattingRole: "A" | "B" | null;
   innings: InternalInningsRecord | null;
-  completedInnings: Array<
-    MultiplayerInningsSummary & {
-      statsA: MultiplayerInningsPlayerStats;
-      statsB: MultiplayerInningsPlayerStats;
-    }
-  >;
+  completedInnings: Array<{
+    label: string;
+    inningsNumber: 1 | 2;
+    superOverRound: number;
+    battingTeamCode: string;
+    bowlingTeamCode: string;
+    runs: number;
+    wickets: number;
+    ballsBowled: number;
+    overs: string;
+    fours: number;
+    sixes: number;
+    target: number | null;
+    statsA: MultiplayerInningsPlayerStats;
+    statsB: MultiplayerInningsPlayerStats;
+    strategiesA: { defensive: number; balanced: number; aggressive: number };
+    strategiesB: { defensive: number; balanced: number; aggressive: number };
+    ballRecords: InternalCompletedBallRecord[];
+  }>;
   usedQuestionIds: string[];
   activeDelivery: InternalActiveDelivery | null;
   finalResult: {
@@ -304,16 +352,16 @@ function createInningsRecord(params: {
     deliveries: Array.from({ length: maxBalls }, () => "-"),
     statsA: emptyPlayerStats(),
     statsB: emptyPlayerStats(),
+    strategiesA: { defensive: 0, balanced: 0, aggressive: 0 },
+    strategiesB: { defensive: 0, balanced: 0, aggressive: 0 },
+    ballRecords: [],
   };
 }
 
 function summarizeInnings(
   room: MultiplayerRoomRecord,
   inn: InternalInningsRecord,
-): MultiplayerInningsSummary & {
-  statsA: MultiplayerInningsPlayerStats;
-  statsB: MultiplayerInningsPlayerStats;
-} {
+): MultiplayerRoomRecord["completedInnings"][number] {
   const batterStats = inn.battingRole === "A" ? inn.statsA : inn.statsB;
   const label =
     inn.superOverRound > 0
@@ -337,6 +385,9 @@ function summarizeInnings(
     target: inn.target,
     statsA: { ...inn.statsA },
     statsB: { ...inn.statsB },
+    strategiesA: { ...inn.strategiesA },
+    strategiesB: { ...inn.strategiesB },
+    ballRecords: [...inn.ballRecords],
   };
 }
 
@@ -570,6 +621,60 @@ function revealDeliveryResult(room: MultiplayerRoomRecord, now: number): void {
   else if (out.bowlerCorrect) bowlerStats.correctAnswers += 1;
   else bowlerStats.incorrectAnswers += 1;
 
+  const strat = d.selectedStrategy ?? d.preselectedStrategy ?? "balanced";
+  if (!inn.strategiesA) inn.strategiesA = { defensive: 0, balanced: 0, aggressive: 0 };
+  if (!inn.strategiesB) inn.strategiesB = { defensive: 0, balanced: 0, aggressive: 0 };
+  if (!inn.ballRecords) inn.ballRecords = [];
+  const batterStrats = inn.battingRole === "A" ? inn.strategiesA : inn.strategiesB;
+  batterStrats[strat] += 1;
+
+  if (d.questionA && d.questionB) {
+    const selectedTextA =
+      d.answerA && !d.timedOutA
+        ? d.questionA.shuffledOptions.find((o) => o.tempId === d.answerA!.optionTempId)?.text ?? null
+        : null;
+    const selectedTextB =
+      d.answerB && !d.timedOutB
+        ? d.questionB.shuffledOptions.find((o) => o.tempId === d.answerB!.optionTempId)?.text ?? null
+        : null;
+    const outcomeA: "Correct" | "Wrong" | "Timeout" = d.timedOutA
+      ? "Timeout"
+      : d.answerA?.isCorrect
+        ? "Correct"
+        : "Wrong";
+    const outcomeB: "Correct" | "Wrong" | "Timeout" = d.timedOutB
+      ? "Timeout"
+      : d.answerB?.isCorrect
+        ? "Correct"
+        : "Wrong";
+
+    inn.ballRecords.push({
+      ballNumber: d.ballNumber,
+      overNotation: formatOverNotation(inn.ballsBowled),
+      category: d.questionA.category,
+      questionId: d.questionA.internalQuestionId,
+      questionText: d.questionA.questionText,
+      strategy:
+        strat === "defensive"
+          ? "Defensive"
+          : strat === "aggressive"
+            ? "Aggressive"
+            : "Balanced",
+      batterRole: inn.battingRole,
+      bowlerRole: inn.bowlingRole,
+      outcomeA,
+      outcomeB,
+      selectedA: selectedTextA,
+      selectedB: selectedTextB,
+      correctAnswer: d.questionA.correctAnswerText,
+      explanation: d.questionA.explanation,
+      runs: out.runs,
+      isWicket: out.isWicket,
+      resultLabel: out.label,
+      updatedScore: `${inn.runs}/${inn.wickets}`,
+    });
+  }
+
   d.revealed = true;
   room.phase = "DELIVERY_RESULT";
   room.phaseDeadlineAtMs = now + RESULT_DISPLAY_MS;
@@ -709,8 +814,227 @@ async function recordPlayedQuestionHistory(room: MultiplayerRoomRecord): Promise
   }
 }
 
+function formatScorecardRow(params: {
+  teamCode: string;
+  stats: MultiplayerInningsPlayerStats;
+  wicketsLost: number;
+  strategies: { defensive: number; balanced: number; aggressive: number };
+}): PracticeTeamScorecard {
+  const { teamCode, stats, wicketsLost, strategies } = params;
+  const strikeRate =
+    stats.ballsFaced > 0
+      ? ((stats.runs / stats.ballsFaced) * 100).toFixed(1)
+      : "0.0";
+  const bowlingEconomy =
+    stats.ballsBowled > 0
+      ? (stats.runsConceded / (stats.ballsBowled / 6)).toFixed(2)
+      : "0.00";
+  const totalAnswered =
+    stats.correctAnswers + stats.incorrectAnswers + stats.timeouts;
+  const accuracy =
+    totalAnswered > 0
+      ? `${Math.round((stats.correctAnswers / totalAnswered) * 100)}%`
+      : "0%";
+
+  return {
+    teamCode,
+    runs: stats.runs,
+    ballsFaced: stats.ballsFaced,
+    wicketsLost,
+    wicketsTaken: stats.wicketsTaken,
+    fours: stats.fours,
+    sixes: stats.sixes,
+    dotBalls: stats.dotBalls,
+    strikeRate,
+    bowlingEconomy,
+    correctAnswers: stats.correctAnswers,
+    incorrectAnswers: stats.incorrectAnswers,
+    timeouts: stats.timeouts,
+    accuracy,
+    strategies,
+  };
+}
+
+function aggregateRoleStats(
+  room: MultiplayerRoomRecord,
+  role: "A" | "B",
+  superOverOnly: boolean,
+): {
+  stats: MultiplayerInningsPlayerStats;
+  wicketsLost: number;
+  strategies: { defensive: number; balanced: number; aggressive: number };
+} {
+  const total = emptyPlayerStats();
+  let wicketsLost = 0;
+  const strategies = { defensive: 0, balanced: 0, aggressive: 0 };
+
+  for (const inn of room.completedInnings) {
+    const isSo = inn.superOverRound > 0;
+    if (isSo !== superOverOnly) continue;
+
+    const s = role === "A" ? inn.statsA : inn.statsB;
+    const st = role === "A" ? inn.strategiesA : inn.strategiesB;
+    total.runs += s.runs;
+    total.ballsFaced += s.ballsFaced;
+    total.fours += s.fours;
+    total.sixes += s.sixes;
+    total.dotBalls += s.dotBalls;
+    total.wicketsTaken += s.wicketsTaken;
+    total.runsConceded += s.runsConceded;
+    total.ballsBowled += s.ballsBowled;
+    total.correctAnswers += s.correctAnswers;
+    total.incorrectAnswers += s.incorrectAnswers;
+    total.timeouts += s.timeouts;
+
+    strategies.defensive += st.defensive;
+    strategies.balanced += st.balanced;
+    strategies.aggressive += st.aggressive;
+
+    const roleTeam = teamForRole(room, role);
+    if (inn.battingTeamCode === roleTeam) {
+      wicketsLost += inn.wickets;
+    }
+  }
+
+  return { stats: total, wicketsLost, strategies };
+}
+
+function buildTeamScorecards(
+  room: MultiplayerRoomRecord,
+  viewerRole: "A" | "B",
+): {
+  teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
+  superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
+} {
+  const oppRole: "A" | "B" = viewerRole === "A" ? "B" : "A";
+  const youNorm = aggregateRoleStats(room, viewerRole, false);
+  const oppNorm = aggregateRoleStats(room, oppRole, false);
+
+  const teamStats: [PracticeTeamScorecard, PracticeTeamScorecard] = [
+    formatScorecardRow({
+      teamCode: teamForRole(room, viewerRole),
+      ...youNorm,
+    }),
+    formatScorecardRow({
+      teamCode: teamForRole(room, oppRole),
+      ...oppNorm,
+    }),
+  ];
+
+  const hasSuperOver = room.completedInnings.some((i) => i.superOverRound > 0);
+  if (!hasSuperOver) {
+    return { teamStats };
+  }
+
+  const youSo = aggregateRoleStats(room, viewerRole, true);
+  const oppSo = aggregateRoleStats(room, oppRole, true);
+  return {
+    teamStats,
+    superOverStats: [
+      formatScorecardRow({
+        teamCode: teamForRole(room, viewerRole),
+        ...youSo,
+      }),
+      formatScorecardRow({
+        teamCode: teamForRole(room, oppRole),
+        ...oppSo,
+      }),
+    ],
+  };
+}
+
+async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void> {
+  if (room.phase !== "MATCH_FINISHED" || !room.finalResult) return;
+  try {
+    const winnerPlayerId =
+      room.finalResult.winnerRole === "A"
+        ? room.playerA.playerId
+        : room.finalResult.winnerRole === "B"
+          ? room.playerB.playerId
+          : null;
+
+    await prisma.multiplayerMatch.upsert({
+      where: { id: room.matchId },
+      create: {
+        id: room.matchId,
+        matchType: room.matchType,
+        rankedEligible: room.rankedEligible,
+        category: room.category,
+        difficultyMode: room.difficultyMode,
+        playerAId: room.playerA.playerId,
+        playerBId: room.playerB.playerId,
+        playerATeamCode: room.playerA.teamCode,
+        playerBTeamCode: room.playerB.teamCode,
+        playerARating: room.playerA.rating,
+        playerBRating: room.playerB.rating,
+        winnerPlayerId,
+        winnerTeamCode: room.finalResult.winnerTeamCode,
+        headline: room.finalResult.headline,
+        reason: room.finalResult.reason,
+        summaryPayload: room as unknown as object,
+      },
+      update: {},
+    });
+
+    const deliveryRows = room.completedInnings.flatMap((inn) =>
+      inn.ballRecords.map((b) => ({
+        matchId: room.matchId,
+        superOverRound: inn.superOverRound,
+        inningsNumber: inn.inningsNumber,
+        ballNumber: b.ballNumber,
+        overNotation: b.overNotation,
+        category: b.category,
+        questionId: b.questionId,
+        questionText: b.questionText,
+        strategy: b.strategy,
+        batterPlayerId:
+          b.batterRole === "A" ? room.playerA.playerId : room.playerB.playerId,
+        bowlerPlayerId:
+          b.bowlerRole === "A" ? room.playerA.playerId : room.playerB.playerId,
+        batterOutcome: b.batterRole === "A" ? b.outcomeA : b.outcomeB,
+        bowlerOutcome: b.bowlerRole === "A" ? b.outcomeA : b.outcomeB,
+        batterSelectedText: b.batterRole === "A" ? b.selectedA : b.selectedB,
+        bowlerSelectedText: b.bowlerRole === "A" ? b.selectedA : b.selectedB,
+        correctAnswerText: b.correctAnswer,
+        explanation: b.explanation,
+        runs: b.runs,
+        isWicket: b.isWicket,
+        resultLabel: b.resultLabel,
+        updatedScore: b.updatedScore,
+      })),
+    );
+
+    if (deliveryRows.length > 0) {
+      await prisma.multiplayerDelivery.createMany({
+        data: deliveryRows,
+        skipDuplicates: true,
+      });
+    }
+  } catch {
+    // Non-fatal persistence guard
+  }
+}
+
+async function loadCompletedMatchFromDb(
+  matchId: string,
+  playerId: string,
+): Promise<MultiplayerRoomRecord | null> {
+  const row = await prisma.multiplayerMatch.findUnique({
+    where: { id: matchId },
+  });
+  if (!row) return null;
+  if (row.playerAId !== playerId && row.playerBId !== playerId) {
+    throw new Error("You are not a participant in this match.");
+  }
+  const reconstructed = row.summaryPayload as unknown as MultiplayerRoomRecord;
+  if (!reconstructed || !reconstructed.matchId) return null;
+  return reconstructed;
+}
+
 export async function createRoomForMatchedPair(params: {
   matchId: string;
+  matchType?: "random" | "rematch";
+  rankedEligible?: boolean;
   category: string;
   difficultyMode: "Standard" | "Advanced";
   playerA: { playerId: string; teamCode: string; rating: number };
@@ -721,8 +1045,13 @@ export async function createRoomForMatchedPair(params: {
     const existing = await getRoom(params.matchId);
     if (existing) return existing;
 
+    const matchType = params.matchType ?? "random";
+    const rankedEligible = params.rankedEligible ?? matchType === "random";
+
     const room: MultiplayerRoomRecord = {
       matchId: params.matchId,
+      matchType,
+      rankedEligible,
       phase: "WAITING_FOR_PLAYERS",
       category: params.category,
       difficultyMode: params.difficultyMode,
@@ -751,8 +1080,13 @@ export async function joinAndReadyMatchRoom(
   markReady: boolean,
 ): Promise<MultiplayerRoomRecord> {
   return withMatchLock(matchId, async () => {
-    const room = await getRoom(matchId);
-    if (!room) throw new Error("Match room not found or has expired.");
+    let room = await getRoom(matchId);
+    if (!room) {
+      room = await loadCompletedMatchFromDb(matchId, playerId);
+      if (!room) throw new Error("Match room not found or has expired.");
+      await saveRoom(room);
+      return room;
+    }
 
     const role = getPlayerRole(room, playerId);
     if (!role) throw new Error("You are not a participant in this match.");
@@ -977,7 +1311,8 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
   const now = Date.now();
 
   for (const matchId of matchIds) {
-    const updated = await withMatchLock(matchId, async () => {
+    try {
+      const updated = await withMatchLock(matchId, async () => {
       const room = await getRoom(matchId);
       if (!room) {
         await redis.srem(ROOMS_SET_KEY, matchId);
@@ -1098,6 +1433,7 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         const finished = evaluateEndOfDeliveryTransition(room, now);
         await saveRoom(room);
         if (finished) {
+          await persistCompletedMatch(room);
           await releaseRoomReservations(room);
           void recordPlayedQuestionHistory(room);
         }
@@ -1109,6 +1445,9 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
 
     if (updated) {
       changedRooms.push(updated);
+    }
+    } catch {
+      await redis.srem(ROOMS_SET_KEY, matchId);
     }
   }
 
@@ -1191,8 +1530,15 @@ export function toPublicMatchState(
     };
   }
 
+  const scorecards =
+    room.phase === "MATCH_FINISHED"
+      ? buildTeamScorecards(room, viewerRole)
+      : null;
+
   return {
     matchId: room.matchId,
+    matchType: room.matchType ?? "random",
+    rankedEligible: room.rankedEligible ?? true,
     phase: room.phase,
     category: room.category,
     difficultyMode: room.difficultyMode,
@@ -1240,22 +1586,300 @@ export function toPublicMatchState(
         }
       : null,
     completedInnings: room.completedInnings.map(
-      ({ statsA: _a, statsB: _b, ...summary }) => summary,
+      ({ statsA: _a, statsB: _b, strategiesA: _sa, strategiesB: _sb, ballRecords, ...summary }) => ({
+        ...summary,
+        balls: (ballRecords ?? []).map(
+          (b): MultiplayerCompletedBall => ({
+            ballNumber: b.ballNumber,
+            overNotation: b.overNotation,
+            category: b.category,
+            questionText: b.questionText,
+            strategy: b.strategy,
+            userOutcome: viewerIsA ? b.outcomeA : b.outcomeB,
+            opponentOutcome: viewerIsA ? b.outcomeB : b.outcomeA,
+            userSelectedAnswer: viewerIsA ? b.selectedA : b.selectedB,
+            opponentSelectedAnswer: viewerIsA ? b.selectedB : b.selectedA,
+            correctAnswer: b.correctAnswer,
+            explanation: b.explanation,
+            resultLabel: b.resultLabel,
+            updatedScore: b.updatedScore,
+          }),
+        ),
+      }),
     ),
     delivery,
-    finalResult: room.finalResult
-      ? {
-          outcomeType:
-            room.finalResult.winnerRole === null
-              ? "draw"
-              : room.finalResult.winnerRole === viewerRole
-                ? "victory"
-                : "defeat",
-          winnerTeamCode: room.finalResult.winnerTeamCode,
-          headline: room.finalResult.headline,
-          reason: room.finalResult.reason,
-        }
-      : null,
+    finalResult:
+      room.finalResult && scorecards
+        ? {
+            outcomeType:
+              room.finalResult.winnerRole === null
+                ? "draw"
+                : room.finalResult.winnerRole === viewerRole
+                  ? "victory"
+                  : "defeat",
+            winnerTeamCode: room.finalResult.winnerTeamCode,
+            headline: room.finalResult.headline,
+            reason: room.finalResult.reason,
+            ...scorecards,
+          }
+        : null,
+    rematch: null,
     cancellationReason: room.cancellationReason,
   };
+}
+
+interface InternalRematchRecord {
+  matchId: string;
+  requesterRole: "A" | "B";
+  status: "pending" | "declined" | "expired" | "accepted" | "idle";
+  expiresAtMs: number | null;
+  newMatchId: string | null;
+  message: string | null;
+}
+
+export function formatRematchForViewer(
+  rec: InternalRematchRecord | null,
+  viewerRole: "A" | "B",
+): MultiplayerRematchState {
+  if (!rec || rec.status === "idle") {
+    return { status: "idle", expiresAtMs: null, newMatchId: null, message: null };
+  }
+  if (rec.status === "pending") {
+    return {
+      status: rec.requesterRole === viewerRole ? "sent" : "received",
+      expiresAtMs: rec.expiresAtMs,
+      newMatchId: null,
+      message: rec.message,
+    };
+  }
+  return {
+    status: rec.status,
+    expiresAtMs: rec.expiresAtMs,
+    newMatchId: rec.newMatchId,
+    message: rec.message,
+  };
+}
+
+async function createAcceptedRematchRoom(
+  room: MultiplayerRoomRecord,
+): Promise<string> {
+  const newMatchId = `match_${randomUUID()}`;
+  await redis
+    .multi()
+    .set(activeMatchPlayerKey(room.playerA.playerId), newMatchId, "EX", 300)
+    .set(activeMatchPlayerKey(room.playerB.playerId), newMatchId, "EX", 300)
+    .sadd(ACTIVE_MATCHES_SET_KEY, newMatchId)
+    .exec();
+
+  await createRoomForMatchedPair({
+    matchId: newMatchId,
+    matchType: "rematch",
+    rankedEligible: false,
+    category: room.category,
+    difficultyMode: room.difficultyMode,
+    playerA: {
+      playerId: room.playerA.playerId,
+      teamCode: room.playerA.teamCode,
+      rating: room.playerA.rating,
+    },
+    playerB: {
+      playerId: room.playerB.playerId,
+      teamCode: room.playerB.teamCode,
+      rating: room.playerB.rating,
+    },
+  });
+
+  return newMatchId;
+}
+
+export async function requestRematch(
+  matchId: string,
+  playerId: string,
+): Promise<{
+  room: MultiplayerRoomRecord;
+  record: InternalRematchRecord;
+}> {
+  return withMatchLock(matchId, async () => {
+    let room = await getRoom(matchId);
+    if (!room) {
+      room = await loadCompletedMatchFromDb(matchId, playerId);
+    }
+    if (!room || room.phase !== "MATCH_FINISHED") {
+      throw new Error("Rematch is only available after match completion.");
+    }
+    const role = getPlayerRole(room, playerId);
+    if (!role) throw new Error("You are not a participant in this match.");
+
+    const raw = await redis.get(rematchKey(matchId));
+    const existing = raw ? (JSON.parse(raw) as InternalRematchRecord) : null;
+    const now = Date.now();
+
+    if (existing && existing.status === "accepted" && existing.newMatchId) {
+      return { room, record: existing };
+    }
+
+    // Simultaneous requests automatically accept
+    if (
+      existing &&
+      existing.status === "pending" &&
+      existing.requesterRole !== role &&
+      existing.expiresAtMs &&
+      existing.expiresAtMs > now
+    ) {
+      const newMatchId = await createAcceptedRematchRoom(room);
+      const accepted: InternalRematchRecord = {
+        matchId,
+        requesterRole: existing.requesterRole,
+        status: "accepted",
+        expiresAtMs: null,
+        newMatchId,
+        message: "Both players requested a rematch!",
+      };
+      await redis.set(rematchKey(matchId), JSON.stringify(accepted), "EX", 120);
+      await redis.srem(REMATCH_SET_KEY, matchId);
+      return { room, record: accepted };
+    }
+
+    const record: InternalRematchRecord = {
+      matchId,
+      requesterRole: role,
+      status: "pending",
+      expiresAtMs: now + REMATCH_TTL_MS,
+      newMatchId: null,
+      message: null,
+    };
+    await redis.set(rematchKey(matchId), JSON.stringify(record), "EX", 120);
+    await redis.sadd(REMATCH_SET_KEY, matchId);
+    return { room, record };
+  });
+}
+
+export async function respondRematch(
+  matchId: string,
+  playerId: string,
+  accept: boolean,
+): Promise<{
+  room: MultiplayerRoomRecord;
+  record: InternalRematchRecord;
+}> {
+  return withMatchLock(matchId, async () => {
+    let room = await getRoom(matchId);
+    if (!room) {
+      room = await loadCompletedMatchFromDb(matchId, playerId);
+    }
+    if (!room) throw new Error("Match not found.");
+    const role = getPlayerRole(room, playerId);
+    if (!role) throw new Error("You are not a participant in this match.");
+
+    const raw = await redis.get(rematchKey(matchId));
+    const existing = raw ? (JSON.parse(raw) as InternalRematchRecord) : null;
+    if (!existing || existing.status !== "pending") {
+      throw new Error("No active rematch request to respond to.");
+    }
+    if (existing.requesterRole === role) {
+      throw new Error("You cannot respond to your own rematch request.");
+    }
+    if (existing.expiresAtMs && Date.now() > existing.expiresAtMs) {
+      const expired: InternalRematchRecord = {
+        ...existing,
+        status: "expired",
+        expiresAtMs: null,
+        message: "Rematch request expired.",
+      };
+      await redis.set(rematchKey(matchId), JSON.stringify(expired), "EX", 60);
+      await redis.srem(REMATCH_SET_KEY, matchId);
+      return { room, record: expired };
+    }
+
+    if (!accept) {
+      const declined: InternalRematchRecord = {
+        ...existing,
+        status: "declined",
+        expiresAtMs: null,
+        message: `${teamForRole(room, role)} declined the rematch.`,
+      };
+      await redis.set(rematchKey(matchId), JSON.stringify(declined), "EX", 60);
+      await redis.srem(REMATCH_SET_KEY, matchId);
+      return { room, record: declined };
+    }
+
+    const newMatchId = await createAcceptedRematchRoom(room);
+    const accepted: InternalRematchRecord = {
+      ...existing,
+      status: "accepted",
+      expiresAtMs: null,
+      newMatchId,
+      message: "Rematch accepted! Starting new match...",
+    };
+    await redis.set(rematchKey(matchId), JSON.stringify(accepted), "EX", 120);
+    await redis.srem(REMATCH_SET_KEY, matchId);
+    return { room, record: accepted };
+  });
+}
+
+export async function cancelRematch(
+  matchId: string,
+  playerId: string,
+): Promise<{
+  room: MultiplayerRoomRecord;
+  record: InternalRematchRecord;
+}> {
+  return withMatchLock(matchId, async () => {
+    let room = await getRoom(matchId);
+    if (!room) {
+      room = await loadCompletedMatchFromDb(matchId, playerId);
+    }
+    if (!room) throw new Error("Match not found.");
+    const role = getPlayerRole(room, playerId);
+    if (!role) throw new Error("You are not a participant in this match.");
+
+    const idle: InternalRematchRecord = {
+      matchId,
+      requesterRole: role,
+      status: "idle",
+      expiresAtMs: null,
+      newMatchId: null,
+      message: null,
+    };
+    await redis.del(rematchKey(matchId));
+    await redis.srem(REMATCH_SET_KEY, matchId);
+    return { room, record: idle };
+  });
+}
+
+export async function tickActiveRematches(): Promise<
+  Array<{ room: MultiplayerRoomRecord; record: InternalRematchRecord }>
+> {
+  await ensureRedisConnected();
+  const matchIds = await redis.smembers(REMATCH_SET_KEY);
+  const expiredList: Array<{ room: MultiplayerRoomRecord; record: InternalRematchRecord }> = [];
+  const now = Date.now();
+
+  for (const matchId of matchIds) {
+    const res = await withMatchLock(matchId, async () => {
+      const raw = await redis.get(rematchKey(matchId));
+      if (!raw) {
+        await redis.srem(REMATCH_SET_KEY, matchId);
+        return null;
+      }
+      const rec = JSON.parse(raw) as InternalRematchRecord;
+      if (rec.status !== "pending" || !rec.expiresAtMs || now < rec.expiresAtMs) {
+        if (rec.status !== "pending") await redis.srem(REMATCH_SET_KEY, matchId);
+        return null;
+      }
+      const room = await getRoom(matchId);
+      const expired: InternalRematchRecord = {
+        ...rec,
+        status: "expired",
+        expiresAtMs: null,
+        message: "Rematch request expired.",
+      };
+      await redis.set(rematchKey(matchId), JSON.stringify(expired), "EX", 60);
+      await redis.srem(REMATCH_SET_KEY, matchId);
+      return room ? { room, record: expired } : null;
+    });
+    if (res) expiredList.push(res);
+  }
+
+  return expiredList;
 }

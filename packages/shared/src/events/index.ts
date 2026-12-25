@@ -4,6 +4,7 @@ import type {
   JoinQueuePayload,
   MatchFoundPayload,
   MultiplayerMatchStatePayload,
+  MultiplayerRematchState,
   PresenceSnapshot,
   QueueJoinedPayload,
   QueueStatusPayload,
@@ -34,6 +35,10 @@ export const SOCKET_EVENTS = {
   MATCH_ERROR: "match_error",
   SELECT_STRATEGY: "select_strategy",
   SUBMIT_ANSWER: "submit_answer",
+  REMATCH_REQUEST: "rematch_request",
+  REMATCH_RESPOND: "rematch_respond",
+  REMATCH_CANCEL: "rematch_cancel",
+  REMATCH_STATE: "rematch_state",
 } as const;
 
 export interface ConnectionAckPayload {
@@ -80,6 +85,10 @@ export interface ServerToClientEvents {
     code: string;
     message: string;
   }) => void;
+  [SOCKET_EVENTS.REMATCH_STATE]: (payload: {
+    matchId: string;
+    rematch: MultiplayerRematchState;
+  }) => void;
 }
 
 export interface ClientToServerEvents {
@@ -105,6 +114,12 @@ export interface ClientToServerEvents {
     deliveryId: string;
     optionTempId: string;
   }) => void;
+  [SOCKET_EVENTS.REMATCH_REQUEST]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.REMATCH_RESPOND]: (payload: {
+    matchId: string;
+    accept: boolean;
+  }) => void;
+  [SOCKET_EVENTS.REMATCH_CANCEL]: (payload: { matchId: string }) => void;
 }
 
 export interface InterServerEvents {

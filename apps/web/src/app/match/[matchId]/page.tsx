@@ -10,6 +10,8 @@ import {
   type BatBowlChoice,
   type CoinSide,
   type MultiplayerMatchStatePayload,
+  type MultiplayerRematchState,
+  type PracticeTeamScorecard,
   type PresenceSnapshot,
 } from "@fanxi/shared";
 import { CoinTossOverlay } from "@/components/gameplay/CoinTossOverlay";
@@ -20,14 +22,18 @@ import {
 import { DeliveryHistory } from "@/components/gameplay/DeliveryHistory";
 import { InningsTransitionCard } from "@/components/gameplay/InningsTransitionCard";
 import { MatchIntroCard } from "@/components/gameplay/MatchIntroCard";
+import { MatchResultCard } from "@/components/gameplay/MatchResultCard";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { SpriteAnimation } from "@/components/gameplay/SpriteAnimation";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
-import { TeamLogo } from "@/components/TeamLogo";
 import { IPL_TEAMS, type TeamId } from "@/config/teams";
 import { SPRITE_SPECS } from "@/features/gameplay/assets";
 import type { AnswerStatus, PreviewPhase } from "@/features/gameplay/previewFixtures";
+import type {
+  MatchResultFixture,
+  TeamScorecardRow,
+} from "@/features/gameplay/resultFixtures";
 import { initAnonymousSession, savePlayerPreferences } from "@/services/player.service";
 import { createSocketClient, type FanXISocket } from "@/services/socket.service";
 import { soundManager } from "@/services/sound.service";
@@ -50,6 +56,8 @@ export default function MultiplayerMatchPage({
   const [selectedBatBowl, setSelectedBatBowl] = useState<BatBowlChoice>("bat");
   const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
   const [csrfToken, setCsrfToken] = useState<string>("");
+  const [rematchState, setRematchState] = useState<MultiplayerRematchState | null>(null);
+  const [rematchSeconds, setRematchSeconds] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<FanXISocket | null>(null);
@@ -112,6 +120,14 @@ export default function MultiplayerMatchPage({
           setError(err.message);
         });
 
+        socket.on(SOCKET_EVENTS.REMATCH_STATE, (payload) => {
+          if (!active || payload.matchId !== matchId) return;
+          setRematchState(payload.rematch);
+          if (payload.rematch.status === "accepted" && payload.rematch.newMatchId) {
+            router.push(`/match/${payload.rematch.newMatchId}`);
+          }
+        });
+
         socket.on("connect_error", () => {
           if (!active) return;
           setError("Unable to connect to match room.");
@@ -161,6 +177,21 @@ export default function MultiplayerMatchPage({
     const timer = window.setInterval(update, 200);
     return () => window.clearInterval(timer);
   }, [matchState?.phaseDeadlineAtMs, matchState?.phase]);
+
+  useEffect(() => {
+    const exp = rematchState?.expiresAtMs;
+    if (!exp) {
+      setRematchSeconds(0);
+      return;
+    }
+    const update = () => {
+      const serverNow = Date.now() + serverOffsetMsRef.current;
+      setRematchSeconds(Math.max(0, Math.ceil((exp - serverNow) / 1000)));
+    };
+    update();
+    const timer = window.setInterval(update, 250);
+    return () => window.clearInterval(timer);
+  }, [rematchState?.expiresAtMs, rematchState?.status]);
 
   // Countdown tick sound during final 3 seconds of active question
   useEffect(() => {
@@ -242,6 +273,102 @@ export default function MultiplayerMatchPage({
     socketRef.current?.emit(SOCKET_EVENTS.LEAVE_MATCH, { matchId });
     router.push("/");
   };
+
+  const handlePlayAgain = () => {
+    if (!matchState) {
+      router.push("/play");
+      return;
+    }
+    router.push(
+      `/play?category=${encodeURIComponent(matchState.category)}&difficulty=${encodeURIComponent(matchState.difficultyMode)}`,
+    );
+  };
+
+  const handleRequestRematch = () => {
+    socketRef.current?.emit(SOCKET_EVENTS.REMATCH_REQUEST, { matchId });
+  };
+
+  const handleRespondRematch = (accept: boolean) => {
+    socketRef.current?.emit(SOCKET_EVENTS.REMATCH_RESPOND, { matchId, accept });
+  };
+
+  const handleCancelRematch = () => {
+    socketRef.current?.emit(SOCKET_EVENTS.REMATCH_CANCEL, { matchId });
+  };
+
+  const resultFixture: MatchResultFixture | null = useMemo(() => {
+    if (!matchState || matchState.phase !== "MATCH_FINISHED" || !matchState.finalResult) {
+      return null;
+    }
+    const toRow = (row: PracticeTeamScorecard): TeamScorecardRow => ({
+      teamId: row.teamCode as TeamId,
+      runs: row.runs,
+      ballsFaced: row.ballsFaced,
+      wicketsLost: row.wicketsLost,
+      wicketsTaken: row.wicketsTaken,
+      fours: row.fours,
+      sixes: row.sixes,
+      dotBalls: row.dotBalls,
+      strikeRate: row.strikeRate,
+      bowlingEconomy: row.bowlingEconomy,
+      correctAnswers: row.correctAnswers,
+      incorrectAnswers: row.incorrectAnswers,
+      timeouts: row.timeouts,
+      accuracy: row.accuracy,
+      strategies: row.strategies,
+    });
+
+    const normalInnings = matchState.completedInnings.filter(
+      (i) => i.superOverRound === 0,
+    );
+    const superOverInnings = matchState.completedInnings.filter(
+      (i) => i.superOverRound > 0,
+    );
+
+    const mapInnings = (inn: (typeof matchState.completedInnings)[number]) => ({
+      label: inn.label,
+      battingTeamId: inn.battingTeamCode as TeamId,
+      runs: inn.runs,
+      wickets: inn.wickets,
+      overs: inn.overs,
+      balls: inn.balls.map((b) => ({
+        ballNumber: b.ballNumber,
+        overNotation: b.overNotation,
+        questionText: b.questionText,
+        strategy: b.strategy,
+        userOutcome: b.userOutcome,
+        opponentOutcome: b.opponentOutcome,
+        correctAnswer: b.correctAnswer,
+        explanation: b.explanation ?? "",
+        resultLabel: b.resultLabel,
+        updatedScore: b.updatedScore,
+      })),
+    });
+
+    return {
+      outcomeType: matchState.finalResult.outcomeType,
+      winnerTeamId: matchState.finalResult.winnerTeamCode as TeamId | null,
+      headline: matchState.finalResult.headline,
+      userTeamId: matchState.you.teamCode as TeamId,
+      opponentTeamId: matchState.opponent.teamCode as TeamId,
+      innings: normalInnings.map(mapInnings),
+      ...(superOverInnings.length > 0
+        ? { superOverInnings: superOverInnings.map(mapInnings) }
+        : {}),
+      teamStats: [
+        toRow(matchState.finalResult.teamStats[0]),
+        toRow(matchState.finalResult.teamStats[1]),
+      ],
+      ...(matchState.finalResult.superOverStats
+        ? {
+            superOverStats: [
+              toRow(matchState.finalResult.superOverStats[0]),
+              toRow(matchState.finalResult.superOverStats[1]),
+            ],
+          }
+        : {}),
+    };
+  }, [matchState]);
 
   const deliveryBalls = useMemo(() => {
     const list = matchState?.innings?.deliveries ?? ["-", "-", "-", "-", "-", "-"];
@@ -606,68 +733,81 @@ export default function MultiplayerMatchPage({
               </div>
             )}
 
-            {matchState.phase === "MATCH_FINISHED" && matchState.finalResult && (
-              <section
-                aria-label="Match Result"
-                className="border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-4 text-center"
-              >
-                <div className="text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
-                  {matchState.finalResult.outcomeType === "victory"
-                    ? "Victory"
-                    : matchState.finalResult.outcomeType === "defeat"
-                      ? "Defeat"
-                      : "Match Drawn"}
-                </div>
-
-                {matchState.finalResult.winnerTeamCode && (
-                  <div className="flex justify-center">
-                    <TeamLogo
-                      team={
-                        IPL_TEAMS.find(
-                          (t) => t.id === (matchState.finalResult!.winnerTeamCode as TeamId),
-                        ) ?? IPL_TEAMS[0]!
-                      }
-                      size="lg"
-                      fallbackMode="monogram"
-                    />
+            {matchState.phase === "MATCH_FINISHED" && resultFixture && (
+              <div className="space-y-3">
+                {matchState.matchType === "rematch" && (
+                  <div className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-1.5 text-center text-[11px] font-medium uppercase tracking-wider text-[#65685F]">
+                    Unranked Rematch · {matchState.category} · {matchState.difficultyMode}
                   </div>
                 )}
 
-                <h1 className="font-editorial text-xl font-bold text-[#20251F]">
-                  {matchState.finalResult.headline}
-                </h1>
-
-                <div className="space-y-1.5 border-y border-[#D6D2C5] py-3 text-xs text-[#20251F] tabular-nums">
-                  {matchState.completedInnings.map((inn, idx) => (
-                    <div
-                      key={`${inn.label}-${idx}`}
-                      className="flex items-center justify-between px-2"
-                    >
-                      <span className="text-[#65685F]">
-                        {inn.label} ({inn.battingTeamCode})
-                      </span>
-                      <span className="font-semibold">
-                        {inn.runs}/{inn.wickets} ({inn.overs} ov)
-                      </span>
-                    </div>
-                  ))}
-                </div>
-
-                <div className="flex items-center justify-center gap-2 pt-1">
-                  <Link
-                    href="/play"
-                    className="bg-[#185440] px-4 py-2 text-xs font-semibold text-[#FCFAF4]"
+                {rematchState && rematchState.status !== "idle" && (
+                  <section
+                    aria-label="Rematch Status"
+                    className="border border-[#185440]/50 bg-[#FCFAF4] p-3.5 text-center space-y-2"
                   >
-                    Play Again
-                  </Link>
-                  <Link
-                    href="/"
-                    className="border border-[#D6D2C5] bg-[#F5F2E9] px-4 py-2 text-xs font-medium text-[#20251F]"
-                  >
-                    Home
-                  </Link>
-                </div>
-              </section>
+                    {rematchState.status === "sent" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-[#20251F]">
+                          Rematch request sent to{" "}
+                          <strong>{matchState.opponent.teamCode}</strong> (
+                          <span className="tabular-nums">{rematchSeconds}s</span>)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={handleCancelRematch}
+                          className="border border-[#D6D2C5] bg-[#F5F2E9] px-3 py-1 text-xs font-medium text-[#20251F]"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    )}
+
+                    {rematchState.status === "received" && (
+                      <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-[#20251F]">
+                          <strong>{matchState.opponent.teamCode}</strong> challenged you to
+                          an unranked rematch (
+                          <span className="tabular-nums">{rematchSeconds}s</span>)
+                        </span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleRespondRematch(true)}
+                            className="bg-[#185440] px-3 py-1 text-xs font-semibold text-[#FCFAF4]"
+                          >
+                            Accept
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleRespondRematch(false)}
+                            className="border border-[#AB422B] bg-[#F5F2E9] px-3 py-1 text-xs font-medium text-[#AB422B]"
+                          >
+                            Decline
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {(rematchState.status === "declined" ||
+                      rematchState.status === "expired" ||
+                      rematchState.status === "accepted") && (
+                      <p className="text-xs text-[#65685F]">
+                        {rematchState.message}
+                      </p>
+                    )}
+                  </section>
+                )}
+
+                <MatchResultCard
+                  fixture={resultFixture}
+                  isPractice={false}
+                  onPlayAgain={handlePlayAgain}
+                  onRematch={
+                    rematchState?.status === "sent" ? undefined : handleRequestRematch
+                  }
+                />
+              </div>
             )}
           </>
         )}

@@ -239,3 +239,59 @@ model QuestionImport {
 
   @@index([sourceId, startedAt])
 }
+
+model MultiplayerMatch {
+  id               String   @id
+  matchType        String   @default("random")
+  rankedEligible   Boolean  @default(true)
+  category         String
+  difficultyMode   String
+  playerAId        String
+  playerBId        String
+  playerATeamCode  String
+  playerBTeamCode  String
+  playerARating    Int
+  playerBRating    Int
+  winnerPlayerId   String?
+  winnerTeamCode   String?
+  headline         String
+  reason           String
+  summaryPayload   Json
+  completedAt      DateTime @default(now())
+
+  deliveries MultiplayerDelivery[]
+
+  @@index([playerAId, completedAt])
+  @@index([playerBId, completedAt])
+}
+
+model MultiplayerDelivery {
+  id                 String   @id @default(uuid())
+  matchId            String
+  superOverRound     Int
+  inningsNumber      Int
+  ballNumber         Int
+  overNotation       String
+  category           String
+  questionId         String?
+  questionText       String
+  strategy           String
+  batterPlayerId     String
+  bowlerPlayerId     String
+  batterOutcome      String
+  bowlerOutcome      String
+  batterSelectedText String?
+  bowlerSelectedText String?
+  correctAnswerText  String
+  explanation        String?
+  runs               Int
+  isWicket           Boolean
+  resultLabel        String
+  updatedScore       String
+  createdAt          DateTime @default(now())
+
+  match MultiplayerMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, superOverRound, inningsNumber, ballNumber])
+  @@index([matchId])
+}
