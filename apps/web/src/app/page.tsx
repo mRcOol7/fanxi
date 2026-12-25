@@ -41,11 +41,11 @@ export default function HomePage() {
 
         <main>
           {/* Main Heading */}
-          <section className="border-b border-[#D6D2C5] py-6 sm:py-7">
+          <section className="border-b border-[#D6D2C5] py-4 sm:py-6">
             <h1 className="font-editorial text-2xl font-semibold leading-tight tracking-tight text-[#20251F] sm:text-3xl">
               Which IPL team has the smartest fans?
             </h1>
-            <p className="mt-2 text-sm text-[#65685F] sm:text-base">
+            <p className="mt-1.5 text-sm text-[#65685F] sm:text-base">
               Pick your team. Face a rival fan. Play cricket with your knowledge.
             </p>
           </section>

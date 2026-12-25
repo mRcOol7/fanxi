@@ -1,8 +1,11 @@
 "use client";
 
+import { useState } from "react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import {
   DIFFICULTY_LEVELS,
-  QUIZ_CATEGORIES,
+  MORE_CATEGORIES,
+  PRIMARY_CATEGORIES,
   type DifficultyLevel,
   type InfoModalTopic,
   type QuizCategory,
@@ -24,43 +27,102 @@ export function MatchControls({
   onSelectDifficulty,
   onOpenModal,
 }: MatchControlsProps) {
+  const [showMoreCategories, setShowMoreCategories] = useState(false);
+
+  const isMoreCategorySelected = (MORE_CATEGORIES as readonly string[]).includes(
+    selectedCategory,
+  );
+
   return (
-    <section aria-label="Match Setup" className="border-b border-[#D6D2C5] py-5 space-y-5">
+    <section aria-label="Match Setup" className="border-b border-[#D6D2C5] py-4 space-y-4">
       {/* Category Selection */}
       <div>
-        <div className="mb-2.5 flex items-baseline justify-between gap-2">
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-[#65685F]">
+        <div className="mb-2 flex items-baseline justify-between gap-2">
+          <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
             2. Category
           </h2>
-          <span className="text-xs font-medium text-[#20251F]">{selectedCategory}</span>
+          <span className="text-xs font-medium text-[#185440]">{selectedCategory}</span>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
-          {QUIZ_CATEGORIES.map((category) => {
+        <div className="flex flex-wrap items-center gap-1.5">
+          {PRIMARY_CATEGORIES.map((category) => {
             const isSelected = category === selectedCategory;
             return (
               <button
                 key={category}
                 type="button"
-                onClick={() => onSelectCategory(category)}
+                onClick={() => {
+                  onSelectCategory(category);
+                  setShowMoreCategories(false);
+                }}
                 aria-pressed={isSelected}
                 className={cn(
-                  "border px-2.5 py-1 text-xs transition-colors",
+                  "px-2.5 py-1 text-xs transition-colors",
                   isSelected
-                    ? "border-[#185440] bg-[#185440] font-medium text-[#FCFAF4]"
-                    : "border-[#D6D2C5] bg-[#FCFAF4] text-[#20251F] hover:border-[#65685F]",
+                    ? "bg-[#185440] font-medium text-[#FCFAF4]"
+                    : "bg-[#FCFAF4] text-[#20251F] hover:bg-[#FCFAF4]/80 border border-[#D6D2C5]/70",
                 )}
               >
                 {category}
               </button>
             );
           })}
+
+          <button
+            type="button"
+            onClick={() => setShowMoreCategories((prev) => !prev)}
+            aria-expanded={showMoreCategories}
+            className={cn(
+              "inline-flex items-center gap-1 px-2.5 py-1 text-xs transition-colors border",
+              isMoreCategorySelected
+                ? "border-[#185440] bg-[#185440] font-medium text-[#FCFAF4]"
+                : "border-[#D6D2C5]/70 bg-[#FCFAF4] text-[#65685F] hover:text-[#20251F]",
+            )}
+          >
+            <span>{isMoreCategorySelected ? `More: ${selectedCategory}` : "More"}</span>
+            {showMoreCategories ? (
+              <ChevronUp className="h-3 w-3" />
+            ) : (
+              <ChevronDown className="h-3 w-3" />
+            )}
+          </button>
         </div>
+
+        {showMoreCategories && (
+          <div
+            role="group"
+            aria-label="More categories"
+            className="mt-2 flex flex-wrap gap-1.5 border-t border-[#D6D2C5]/70 pt-2"
+          >
+            {MORE_CATEGORIES.map((category) => {
+              const isSelected = category === selectedCategory;
+              return (
+                <button
+                  key={category}
+                  type="button"
+                  onClick={() => {
+                    onSelectCategory(category);
+                    setShowMoreCategories(false);
+                  }}
+                  aria-pressed={isSelected}
+                  className={cn(
+                    "px-2.5 py-1 text-xs transition-colors",
+                    isSelected
+                      ? "bg-[#185440] font-medium text-[#FCFAF4]"
+                      : "bg-[#FCFAF4] text-[#20251F] hover:text-[#185440]",
+                  )}
+                >
+                  {category}
+                </button>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       {/* Difficulty Selector */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-[#65685F]">
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
           3. Difficulty
         </h2>
         <div
@@ -77,7 +139,7 @@ export function MatchControls({
                 onClick={() => onSelectDifficulty(level)}
                 aria-pressed={isSelected}
                 className={cn(
-                  "px-3.5 py-1.5 text-xs font-medium transition-colors",
+                  "px-3 py-1 text-xs font-medium transition-colors",
                   isSelected
                     ? "bg-[#20251F] text-[#FCFAF4]"
                     : "text-[#65685F] hover:text-[#20251F]",
@@ -91,49 +153,49 @@ export function MatchControls({
       </div>
 
       {/* Actions */}
-      <div className="pt-1">
+      <div className="pt-1 space-y-2">
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
             disabled
             aria-disabled="true"
-            title="Matchmaking will be enabled in an upcoming phase"
-            className="flex items-center justify-between border border-[#185440]/35 bg-[#185440]/10 px-4 py-2.5 text-left text-sm font-medium text-[#185440]/70 cursor-not-allowed"
+            className="min-h-[42px] bg-[#185440]/60 px-4 py-2 text-center text-sm font-medium text-[#FCFAF4] cursor-not-allowed"
           >
-            <span>Play a Stranger</span>
-            <span className="text-[11px] font-normal text-[#65685F]">Coming soon</span>
+            Play a Stranger
           </button>
 
           <button
             type="button"
             disabled
             aria-disabled="true"
-            title="Private friend rooms will be enabled in an upcoming phase"
-            className="flex items-center justify-between border border-[#D6D2C5] bg-[#FCFAF4]/50 px-4 py-2.5 text-left text-sm font-medium text-[#65685F] cursor-not-allowed"
+            className="min-h-[42px] border border-[#185440]/45 bg-transparent px-4 py-2 text-center text-sm font-medium text-[#185440]/65 cursor-not-allowed"
           >
-            <span>Play a Friend</span>
-            <span className="text-[11px] font-normal text-[#65685F]">Coming soon</span>
+            Play a Friend
           </button>
+        </div>
 
-          <button
-            type="button"
-            disabled
-            aria-disabled="true"
-            title="Solo practice will be enabled in an upcoming phase"
-            className="flex items-center justify-between border border-[#D6D2C5] bg-[#FCFAF4]/50 px-4 py-2.5 text-left text-sm font-medium text-[#65685F] cursor-not-allowed"
-          >
-            <span>Practice</span>
-            <span className="text-[11px] font-normal text-[#65685F]">Coming soon</span>
-          </button>
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+          <div className="flex items-center gap-4 text-xs">
+            <button
+              type="button"
+              disabled
+              aria-disabled="true"
+              className="font-medium text-[#65685F]/70 cursor-not-allowed"
+            >
+              Practice
+            </button>
+            <button
+              type="button"
+              onClick={() => onOpenModal("how-to-play")}
+              className="font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 hover:text-[#185440] hover:decoration-[#185440]"
+            >
+              How to Play
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => onOpenModal("how-to-play")}
-            className="flex items-center justify-between border border-[#D6D2C5] bg-[#FCFAF4] px-4 py-2.5 text-left text-sm font-medium text-[#20251F] transition-colors hover:border-[#20251F]"
-          >
-            <span>How to Play</span>
-            <span className="text-[11px] font-normal text-[#65685F]">Rules</span>
-          </button>
+          <p className="text-[11px] text-[#65685F]">
+            Matchmaking and practice modes open in Phase 2.
+          </p>
         </div>
       </div>
     </section>

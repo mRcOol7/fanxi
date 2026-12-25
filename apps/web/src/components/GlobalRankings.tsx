@@ -21,7 +21,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
   };
 
   return (
-    <section aria-labelledby="global-rankings-heading" className="py-6">
+    <section aria-labelledby="global-rankings-heading" className="py-5">
       {/* Header + Period Tabs */}
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
@@ -84,17 +84,17 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
           <p className="mt-2 text-xs leading-relaxed text-[#65685F]">
             Each ranked Brain Cricket match updates the participating franchises&apos; collective
             rating based on match outcome, opponent strength, and run-rate efficiency. Teams remain
-            unranked (provisional) until ranked play begins for the selected {period.toLowerCase()}{" "}
-            window.
+            unranked until ranked play begins for the selected {period.toLowerCase()} window.
           </p>
         )}
       </div>
 
       {/* Flat Scorecard List */}
-      <div className="mt-2 divide-y divide-[#D6D2C5] border-b border-[#D6D2C5]">
-        {IPL_TEAMS.map((team, index) => {
+      <div className="mt-1 divide-y divide-[#D6D2C5] border-b border-[#D6D2C5]">
+        {IPL_TEAMS.map((team) => {
           const isSelected = team.id === selectedTeamId;
           const isExpanded = team.id === expandedTeamId;
+          const hasStats = false;
 
           return (
             <div
@@ -110,11 +110,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                 aria-expanded={isExpanded}
                 className="flex w-full items-center gap-3 px-2.5 py-2.5 text-left hover:bg-[#FCFAF4]/70"
               >
-                <span className="w-5 shrink-0 text-xs text-[#65685F] tabular-nums">
-                  {index + 1}.
-                </span>
-
-                <TeamLogo team={team} size="sm" />
+                <TeamLogo team={team} size="md" fallbackMode="monogram" />
 
                 <div className="min-w-0 flex-1">
                   <div className="flex items-baseline gap-2">
@@ -127,13 +123,12 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 text-[11px] text-[#65685F] tabular-nums">
-                    0 games · —% accuracy
-                  </div>
-                  {/* Thin rating indicator */}
-                  <div className="mt-1.5 h-1 w-full bg-[#D6D2C5]/60">
-                    <div className="h-full w-0 bg-[#185440]" />
-                  </div>
+                  <div className="mt-0.5 text-[11px] text-[#65685F]">No matches yet</div>
+                  {hasStats && (
+                    <div className="mt-1.5 h-1 w-full bg-[#D6D2C5]/60">
+                      <div className="h-full w-0 bg-[#185440]" />
+                    </div>
+                  )}
                 </div>
 
                 <div className="shrink-0 text-right">

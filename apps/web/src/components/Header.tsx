@@ -2,6 +2,7 @@
 
 import { Volume2, VolumeX } from "lucide-react";
 import { APP_NAME, ConnectionState } from "@fanxi/shared";
+import { OptionalAssetImage } from "@/components/OptionalAssetImage";
 import { LANGUAGES, type InfoModalTopic, type LanguageCode } from "@/config/game";
 
 interface HeaderProps {
@@ -36,14 +37,19 @@ export function Header({
         : "bg-[#AB422B]";
 
   return (
-    <header className="border-b border-[#D6D2C5] py-3.5">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <span className="font-editorial text-xl font-semibold tracking-tight text-[#20251F]">
+    <header className="border-b border-[#D6D2C5] py-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <OptionalAssetImage
+            src="/assets/brand/fanxi-crest.png"
+            alt={`${APP_NAME} crest`}
+            className="h-6 w-6 shrink-0 object-contain"
+          />
+          <span className="font-editorial text-2xl font-bold tracking-tight text-[#20251F]">
             {APP_NAME}
           </span>
           <span
-            className="inline-flex items-center gap-1.5 border border-[#D6D2C5] bg-[#FCFAF4] px-2 py-0.5 text-[11px] font-medium text-[#65685F]"
+            className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#65685F]"
             title="Real-time server connection status"
           >
             <span className={`h-1.5 w-1.5 rounded-full ${statusDotClass}`} />
@@ -51,20 +57,19 @@ export function Header({
           </span>
         </div>
 
-        <nav className="flex items-center gap-2 sm:gap-3 text-xs text-[#65685F]">
+        <nav className="flex items-center gap-2.5 sm:gap-3.5 text-xs text-[#65685F]">
           <button
             type="button"
             onClick={onToggleSound}
             aria-label={soundEnabled ? "Mute sound effects" : "Enable sound effects"}
             title={soundEnabled ? "Sound: On" : "Sound: Off"}
-            className="inline-flex items-center gap-1 border border-[#D6D2C5] bg-[#FCFAF4] px-2 py-1 text-[#20251F] transition-colors hover:border-[#20251F]/40"
+            className="inline-flex min-h-[32px] items-center gap-1 px-1 text-[#20251F] transition-colors hover:text-[#185440]"
           >
             {soundEnabled ? (
-              <Volume2 className="h-3.5 w-3.5 text-[#185440]" />
+              <Volume2 className="h-4 w-4 text-[#185440]" />
             ) : (
-              <VolumeX className="h-3.5 w-3.5 text-[#65685F]" />
+              <VolumeX className="h-4 w-4 text-[#65685F]" />
             )}
-            <span className="hidden sm:inline">{soundEnabled ? "Sound On" : "Muted"}</span>
           </button>
 
           <label className="sr-only" htmlFor="fanxi-language">
@@ -74,10 +79,10 @@ export function Header({
             id="fanxi-language"
             value={language}
             onChange={(e) => onChangeLanguage(e.target.value as LanguageCode)}
-            className="border border-[#D6D2C5] bg-[#FCFAF4] px-2 py-1 text-xs text-[#20251F] focus:border-[#185440] focus:outline-none"
+            className="min-h-[32px] bg-transparent px-1 text-xs font-medium text-[#20251F] focus:outline-none cursor-pointer"
           >
             {LANGUAGES.map((lang) => (
-              <option key={lang.code} value={lang.code}>
+              <option key={lang.code} value={lang.code} className="bg-[#FCFAF4]">
                 {lang.label}
               </option>
             ))}
@@ -86,7 +91,7 @@ export function Header({
           <button
             type="button"
             onClick={() => onOpenModal("how-to-play")}
-            className="px-1.5 py-1 font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 transition-colors hover:text-[#185440] hover:decoration-[#185440]"
+            className="min-h-[32px] whitespace-nowrap px-1 font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 transition-colors hover:text-[#185440] hover:decoration-[#185440]"
           >
             How to Play
           </button>

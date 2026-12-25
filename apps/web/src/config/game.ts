@@ -1,6 +1,11 @@
-export const QUIZ_CATEGORIES = [
+export const PRIMARY_CATEGORIES = [
   "Mixed",
   "General Knowledge",
+  "Cricket",
+  "IPL",
+] as const;
+
+export const MORE_CATEGORIES = [
   "Indian GK",
   "Mathematics",
   "Science",
@@ -10,9 +15,9 @@ export const QUIZ_CATEGORIES = [
   "Reasoning",
   "Entertainment",
   "Sports",
-  "Cricket",
-  "IPL",
 ] as const;
+
+export const QUIZ_CATEGORIES = [...PRIMARY_CATEGORIES, ...MORE_CATEGORIES] as const;
 
 export type QuizCategory = (typeof QUIZ_CATEGORIES)[number];
 
@@ -23,39 +28,44 @@ export const RANKING_PERIODS = ["Season", "This Week", "All Time"] as const;
 export type RankingPeriod = (typeof RANKING_PERIODS)[number];
 
 export const LANGUAGES = [
-  { code: "en", label: "English" },
-  { code: "hi", label: "हिन्दी" },
+  { code: "en", label: "EN" },
+  { code: "hi", label: "HI" },
 ] as const;
 
 export type LanguageCode = (typeof LANGUAGES)[number]["code"];
 
 export type InfoModalTopic = "how-to-play" | "fair-play" | "privacy";
 
+export interface ScoringMatrixRow {
+  batter: "Correct" | "Wrong";
+  bowler: "Correct" | "Wrong";
+  defensive: string;
+  balanced: string;
+  aggressive: string;
+}
+
+export const SCORING_MATRIX: readonly ScoringMatrixRow[] = [
+  { batter: "Correct", bowler: "Correct", defensive: "1", balanced: "2", aggressive: "3" },
+  { batter: "Correct", bowler: "Wrong", defensive: "2", balanced: "4", aggressive: "6" },
+  { batter: "Wrong", bowler: "Correct", defensive: "0", balanced: "W", aggressive: "W" },
+  { batter: "Wrong", bowler: "Wrong", defensive: "0", balanced: "0", aggressive: "W" },
+] as const;
+
+export const HOW_TO_PLAY_RULES: readonly string[] = [
+  "W means wicket.",
+  "Two defensive uses per innings.",
+  "Six balls and two wickets per player.",
+  "Both players answer simultaneously.",
+  "Second player chases first innings score + 1.",
+  "Tied matches enter a three-ball Super Over.",
+  "Timeouts count as incorrect.",
+  "Response speed does not determine runs.",
+] as const;
+
 export const INFO_MODAL_CONTENT: Record<
-  InfoModalTopic,
+  Exclude<InfoModalTopic, "how-to-play">,
   { title: string; sections: Array<{ heading: string; body: string }> }
 > = {
-  "how-to-play": {
-    title: "How to Play Brain Cricket",
-    sections: [
-      {
-        heading: "1. Pick Your Franchise",
-        body: "Select the IPL team you represent. There are no accounts, nicknames, or logins — your team is your identity.",
-      },
-      {
-        heading: "2. Six Balls, Two Wickets",
-        body: "Each innings lasts one over (6 deliveries) with 2 wickets in hand. Both players answer the exact same questions.",
-      },
-      {
-        heading: "3. Bat, Bowl & Chase",
-        body: "One player bats while the other bowls. Accurate, timely answers score runs (1s, 2s, 4s, 6s); misses or wrong answers risk a wicket. The second player chases the target.",
-      },
-      {
-        heading: "4. Global Team Rankings",
-        body: "Ranked matches contribute directly to your chosen franchise's standing on the global FanXI scorecard.",
-      },
-    ],
-  },
   "fair-play": {
     title: "Fair Play",
     sections: [

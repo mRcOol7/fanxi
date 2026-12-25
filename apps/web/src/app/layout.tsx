@@ -5,6 +5,17 @@ import "@/styles/globals.css";
 export const metadata: Metadata = {
   title: `${APP_NAME} — Brain Cricket`,
   description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
+  openGraph: {
+    title: `${APP_NAME} — Brain Cricket`,
+    description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
+    images: [{ url: "/assets/social/og-card.png", width: 1200, height: 630, alt: "FanXI" }],
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: `${APP_NAME} — Brain Cricket`,
+    description: "Pick your IPL team. Face a rival fan. Play cricket with your knowledge.",
+    images: ["/assets/social/og-card.png"],
+  },
 };
 
 export default function RootLayout({
