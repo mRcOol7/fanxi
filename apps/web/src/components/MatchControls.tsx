@@ -19,7 +19,8 @@ interface MatchControlsProps {
   selectedDifficulty: DifficultyLevel;
   onSelectDifficulty: (difficulty: DifficultyLevel) => void;
   availability?: PracticeCategoryAvailability[];
-  canPractice: boolean;
+  canPlay: boolean;
+  onPlayStranger: () => void;
   onOpenPracticeSetup: () => void;
   onOpenModal: (topic: InfoModalTopic) => void;
 }
@@ -30,7 +31,8 @@ export function MatchControls({
   selectedDifficulty,
   onSelectDifficulty,
   availability = [],
-  canPractice,
+  canPlay,
+  onPlayStranger,
   onOpenPracticeSetup,
   onOpenModal,
 }: MatchControlsProps) {
@@ -189,9 +191,19 @@ export function MatchControls({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            className="min-h-[42px] bg-[#185440]/60 px-4 py-2 text-center text-sm font-medium text-[#FCFAF4] cursor-not-allowed"
+            disabled={!isCategoryReady(selectedCategory)}
+            onClick={onPlayStranger}
+            title={
+              !isCategoryReady(selectedCategory)
+                ? `Insufficient approved ${selectedDifficulty} questions for ${selectedCategory}`
+                : "Find a rival fan online"
+            }
+            className={cn(
+              "min-h-[42px] px-4 py-2 text-center text-sm font-medium text-[#FCFAF4] transition-opacity",
+              isCategoryReady(selectedCategory)
+                ? "bg-[#185440] hover:opacity-95"
+                : "bg-[#185440]/50 cursor-not-allowed",
+            )}
           >
             Play a Stranger
           </button>
@@ -213,7 +225,7 @@ export function MatchControls({
               onClick={onOpenPracticeSetup}
               className={cn(
                 "font-semibold underline decoration-[#185440] underline-offset-4",
-                canPractice
+                canPlay
                   ? "text-[#185440] hover:opacity-80"
                   : "text-[#65685F] hover:text-[#20251F]",
               )}
@@ -230,7 +242,7 @@ export function MatchControls({
           </div>
 
           <p className="text-[11px] text-[#65685F]">
-            Online multiplayer opens soon. Practice vs computer is live.
+            Matchmaking &amp; Practice active. Friend rooms coming soon.
           </p>
         </div>
       </div>

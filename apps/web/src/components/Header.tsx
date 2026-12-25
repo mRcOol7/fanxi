@@ -6,6 +6,7 @@ import { LANGUAGES, type InfoModalTopic, type LanguageCode } from "@/config/game
 
 interface HeaderProps {
   socketStatus: ConnectionState;
+  onlinePlayers: number | null;
   soundEnabled: boolean;
   onToggleSound: () => void;
   language: LanguageCode;
@@ -15,6 +16,7 @@ interface HeaderProps {
 
 export function Header({
   socketStatus,
+  onlinePlayers,
   soundEnabled,
   onToggleSound,
   language,
@@ -23,7 +25,9 @@ export function Header({
 }: HeaderProps) {
   const statusLabel =
     socketStatus === ConnectionState.CONNECTED
-      ? "Live"
+      ? onlinePlayers !== null
+        ? `${onlinePlayers} online`
+        : "Connected"
       : socketStatus === ConnectionState.CONNECTING
         ? "Connecting"
         : "Offline";

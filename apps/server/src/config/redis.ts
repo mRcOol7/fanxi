@@ -4,21 +4,25 @@ import { env } from "./env";
 
 export const redis = new Redis(env.REDIS_URL, {
   lazyConnect: true,
-  maxRetriesPerRequest: 1,
-  enableOfflineQueue: false,
-  retryStrategy: () => null,
+  maxRetriesPerRequest: 2,
+  enableOfflineQueue: true,
+  retryStrategy: (times) => (times <= 3 ? Math.min(times * 200, 1000) : null),
 });
 
 redis.on("error", () => {
   // Handled gracefully by health checks and callers.
 });
 
+export async function ensureRedisConnected(): Promise<void> {
+  if (redis.status === "wait" || redis.status === "end") {
+    await redis.connect();
+  }
+}
+
 export async function checkRedisHealth(): Promise<ServiceHealth> {
   const start = Date.now();
   try {
-    if (redis.status === "wait" || redis.status === "end") {
-      await redis.connect();
-    }
+    await ensureRedisConnected();
     const pong = await redis.ping();
     return {
       status: pong === "PONG" ? HealthState.UP : HealthState.DOWN,

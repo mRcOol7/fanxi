@@ -223,3 +223,43 @@ export interface PracticePublicState {
     superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
   } | null;
 }
+
+export interface PresenceSnapshot {
+  onlinePlayers: number;
+  searchingPlayers: number;
+  activeMatches: number;
+  byTeam: Record<string, number>;
+}
+
+export interface JoinQueuePayload {
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+}
+
+export interface QueueJoinedPayload {
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  teamCode: string;
+  rating: number;
+  joinedAtMs: number;
+}
+
+export interface QueueStatusPayload {
+  elapsedSeconds: number;
+  ratingWindowLabel: string;
+  showFallbackOptions: boolean;
+}
+
+export interface MatchFoundPayload {
+  matchId: string;
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  you: {
+    teamCode: string;
+    rating: number;
+  };
+  opponent: {
+    teamCode: string;
+    rating: number;
+  };
+}

@@ -5,6 +5,8 @@ import {
   selectPlayerTeam,
   updatePlayerPreferences,
 } from "../services/player.service";
+import { updatePresenceTeam } from "../services/presence.service";
+import { broadcastPresence } from "../sockets";
 
 const ALLOWED_CATEGORIES = [
   "Mixed",
@@ -49,6 +51,15 @@ export async function selectTeamController(
       req.playerContext!.playerId,
       parsed.data.teamCode,
     );
+    try {
+      const snapshot = await updatePresenceTeam(
+        req.playerContext!.playerId,
+        stats.selectedTeamCode,
+      );
+      broadcastPresence(snapshot);
+    } catch {
+      // Non-fatal if Redis is unavailable
+    }
     res.status(200).json({ stats });
   } catch (error) {
     next(error);

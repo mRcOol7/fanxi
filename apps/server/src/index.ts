@@ -4,7 +4,7 @@ import { disconnectPostgres } from "./config/database";
 import { env } from "./config/env";
 import { disconnectRedis } from "./config/redis";
 import { ensureTeamsSeeded } from "./services/team.service";
-import { initializeSocketServer } from "./sockets";
+import { initializeSocketServer, stopSocketBackgroundTasks } from "./sockets";
 import { logger } from "./utils/logger";
 
 const app = createApp();
@@ -34,6 +34,7 @@ async function shutdown(signal: string): Promise<void> {
   isShuttingDown = true;
 
   logger.info(`Received ${signal}. Starting graceful shutdown...`);
+  stopSocketBackgroundTasks();
 
   io.close(() => {
     logger.info("Socket.IO server closed.");

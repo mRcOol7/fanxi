@@ -66,7 +66,7 @@ export default function HomePage() {
 
   const router = useRouter();
   const channelRef = useRef<BroadcastChannel | null>(null);
-  const { status: socketStatus } = useSocketStatus(sessionReady);
+  const { status: socketStatus, onlinePlayers } = useSocketStatus(sessionReady);
 
   const applyServerState = (
     nextStats: PublicPlayerStats,
@@ -189,6 +189,7 @@ export default function HomePage() {
       <div className="mx-auto max-w-[720px] px-4 sm:px-6">
         <Header
           socketStatus={socketStatus}
+          onlinePlayers={onlinePlayers}
           soundEnabled={soundEnabled}
           onToggleSound={() => void handleUpdatePreferences({ soundEnabled: !soundEnabled })}
           language={language}
@@ -227,7 +228,18 @@ export default function HomePage() {
             selectedDifficulty={selectedDifficulty}
             onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
             availability={availability}
-            canPractice={Boolean(selectedTeamId)}
+            canPlay={Boolean(selectedTeamId)}
+            onPlayStranger={() => {
+              if (!selectedTeamId) {
+                setTeamError("Please select your IPL team before searching.");
+                return;
+              }
+              const params = new URLSearchParams({
+                category: selectedCategory,
+                difficulty: selectedDifficulty,
+              });
+              router.push(`/play?${params.toString()}`);
+            }}
             onOpenPracticeSetup={() => {
               if (!selectedTeamId) {
                 setTeamError("Please select your IPL team before starting practice.");
