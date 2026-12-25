@@ -12,11 +12,17 @@ import { recordImportBatch, saveQuestionCandidate } from "./store";
 async function runSeed(): Promise<void> {
   const { categoriesByName, sourcesByKey } = await ensureCategoriesAndSources();
 
-  // 1. Seed curated original questions
+  // 1. Seed curated original & expansion questions
   const originalPath = path.resolve(__dirname, "data", "original-questions.json");
   const originalSummary = await importQuestionsFromFile(originalPath, "original");
   console.log(
     `Original bank: imported=${originalSummary.imported}, duplicate=${originalSummary.duplicate}, rejected=${originalSummary.rejected}`,
+  );
+
+  const expansionPath = path.resolve(__dirname, "data", "expansion-questions.json");
+  const expansionSummary = await importQuestionsFromFile(expansionPath, "original");
+  console.log(
+    `Expansion bank: imported=${expansionSummary.imported}, duplicate=${expansionSummary.duplicate}, rejected=${expansionSummary.rejected}`,
   );
 
   // 2. Seed deterministic math generator batch (30 per difficulty = 90 total)
