@@ -241,23 +241,27 @@ model QuestionImport {
 }
 
 model MultiplayerMatch {
-  id               String   @id
-  matchType        String   @default("random")
-  rankedEligible   Boolean  @default(true)
-  category         String
-  difficultyMode   String
-  playerAId        String
-  playerBId        String
-  playerATeamCode  String
-  playerBTeamCode  String
-  playerARating    Int
-  playerBRating    Int
-  winnerPlayerId   String?
-  winnerTeamCode   String?
-  headline         String
-  reason           String
-  summaryPayload   Json
-  completedAt      DateTime @default(now())
+  id                     String   @id
+  matchType              String   @default("random")
+  rankedEligible         Boolean  @default(true)
+  category               String
+  difficultyMode         String
+  playerAId              String
+  playerBId              String
+  playerATeamCode        String
+  playerBTeamCode        String
+  playerARating          Int
+  playerBRating          Int
+  winnerPlayerId         String?
+  winnerTeamCode         String?
+  forfeitedByPlayerId    String?
+  completionReason       String   @default("normal")
+  winnerRatingMultiplier Int      @default(1)
+  loserRatingMultiplier  Int      @default(1)
+  headline               String
+  reason                 String
+  summaryPayload         Json
+  completedAt            DateTime @default(now())
 
   deliveries MultiplayerDelivery[]
 

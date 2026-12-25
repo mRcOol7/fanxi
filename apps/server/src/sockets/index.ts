@@ -21,8 +21,10 @@ import {
 } from "../matchmaking/queue.service";
 import {
   cancelMatchRoom,
+  cancelPendingRematchOnLeave,
   cancelRematch,
   formatRematchForViewer,
+  forfeitMatchRoom,
   joinAndReadyMatchRoom,
   markPlayerDisconnectedInMatch,
   markPlayerReconnectedInMatch,
@@ -232,7 +234,10 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       if (socket.data.authenticated && playerId) {
         await socket.join(`player:${playerId}`);
         try {
-          await markPlayerReconnectedInMatch(playerId);
+          const reconnectedRoom = await markPlayerReconnectedInMatch(playerId);
+          if (reconnectedRoom) {
+            emitMatchStateToParticipants(reconnectedRoom);
+          }
           const snapshot = await registerPlayerSocket(
             playerId,
             socket.id,
@@ -567,6 +572,27 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
     });
 
+    socket.on(SOCKET_EVENTS.FORFEIT_MATCH, async (rawPayload) => {
+      await readyPromise;
+      if (!socket.data.authenticated || !socket.data.playerId) return;
+      const parsed = matchIdSchema.safeParse(rawPayload);
+      if (!parsed.success) return;
+
+      try {
+        const room = await forfeitMatchRoom(parsed.data.matchId, socket.data.playerId);
+        if (room) {
+          emitMatchStateToParticipants(room);
+          const snapshot = await getPresenceSnapshot();
+          broadcastPresence(snapshot);
+        }
+      } catch (err) {
+        socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+          code: "FORFEIT_FAILED",
+          message: err instanceof Error ? err.message : "Could not forfeit match.",
+        });
+      }
+    });
+
     socket.on(SOCKET_EVENTS.LEAVE_MATCH, async (rawPayload) => {
       await readyPromise;
       if (!socket.data.authenticated || !socket.data.playerId) return;
@@ -679,7 +705,32 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
           );
           if (fullyDisconnected) {
             await leaveMatchmakingQueue(socket.data.playerId);
-            await markPlayerDisconnectedInMatch(socket.data.playerId);
+            const disconnectedRoom = await markPlayerDisconnectedInMatch(
+              socket.data.playerId,
+            );
+            if (disconnectedRoom) {
+              emitMatchStateToParticipants(disconnectedRoom);
+            }
+            const cancelledRematch = await cancelPendingRematchOnLeave(
+              socket.data.playerId,
+            );
+            if (cancelledRematch) {
+              const { room, record } = cancelledRematch;
+              io.to(`player:${room.playerA.playerId}`).emit(
+                SOCKET_EVENTS.REMATCH_STATE,
+                {
+                  matchId: room.matchId,
+                  rematch: formatRematchForViewer(record, "A"),
+                },
+              );
+              io.to(`player:${room.playerB.playerId}`).emit(
+                SOCKET_EVENTS.REMATCH_STATE,
+                {
+                  matchId: room.matchId,
+                  rematch: formatRematchForViewer(record, "B"),
+                },
+              );
+            }
             const updated = await getPresenceSnapshot();
             broadcastPresence(updated);
           } else {

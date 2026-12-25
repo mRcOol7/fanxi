@@ -372,6 +372,19 @@ export interface MultiplayerDeliveryPublicState {
   } | null;
 }
 
+export type MultiplayerCompletionReason =
+  | "normal"
+  | "intentional_leave"
+  | "disconnect_timeout"
+  | "both_disconnected"
+  | "server_error";
+
+export interface MultiplayerConnectionStatus {
+  opponentConnected: boolean;
+  opponentReconnectDeadlineAtMs: number | null;
+  youReconnectDeadlineAtMs: number | null;
+}
+
 export interface MultiplayerMatchStatePayload {
   matchId: string;
   matchType: "random" | "rematch";
@@ -431,10 +444,18 @@ export interface MultiplayerMatchStatePayload {
       | "chased_target"
       | "defended_target"
       | "super_over_win"
-      | "drawn_after_super_overs";
+      | "drawn_after_super_overs"
+      | "forfeit"
+      | "abandoned"
+      | "server_error";
+    completionReason: MultiplayerCompletionReason;
+    forfeitByYou: boolean | null;
+    winnerRatingMultiplier: number;
+    loserRatingMultiplier: number;
     teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
     superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
   } | null;
+  connection: MultiplayerConnectionStatus;
   rematch: MultiplayerRematchState | null;
   cancellationReason: string | null;
 }

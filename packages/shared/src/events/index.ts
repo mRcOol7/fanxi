@@ -32,6 +32,7 @@ export const SOCKET_EVENTS = {
   TOSS_CALL: "toss_call",
   TOSS_DECISION: "toss_decision",
   LEAVE_MATCH: "leave_match",
+  FORFEIT_MATCH: "forfeit_match",
   MATCH_ERROR: "match_error",
   SELECT_STRATEGY: "select_strategy",
   SUBMIT_ANSWER: "submit_answer",
@@ -105,6 +106,7 @@ export interface ClientToServerEvents {
     choice: BatBowlChoice;
   }) => void;
   [SOCKET_EVENTS.LEAVE_MATCH]: (payload: { matchId: string }) => void;
+  [SOCKET_EVENTS.FORFEIT_MATCH]: (payload: { matchId: string }) => void;
   [SOCKET_EVENTS.SELECT_STRATEGY]: (payload: {
     matchId: string;
     strategy: "defensive" | "balanced" | "aggressive";

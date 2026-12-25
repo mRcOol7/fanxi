@@ -58,11 +58,17 @@ export default function MultiplayerMatchPage({
   const [csrfToken, setCsrfToken] = useState<string>("");
   const [rematchState, setRematchState] = useState<MultiplayerRematchState | null>(null);
   const [rematchSeconds, setRematchSeconds] = useState<number>(0);
+  const [localDisconnected, setLocalDisconnected] = useState<boolean>(false);
+  const [localReconnectSeconds, setLocalReconnectSeconds] = useState<number>(15);
+  const [opponentReconnectSeconds, setOpponentReconnectSeconds] = useState<number>(15);
+  const [showLeaveConfirm, setShowLeaveConfirm] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<FanXISocket | null>(null);
   const serverOffsetMsRef = useRef<number>(0);
   const lastSoundDeliveryRef = useRef<string | null>(null);
+  const phaseRef = useRef<string | null>(null);
+  phaseRef.current = matchState?.phase ?? null;
 
   useEffect(() => {
     soundManager.preload();
@@ -98,8 +104,18 @@ export default function MultiplayerMatchPage({
             setError("Session authentication failed. Please return to the homepage.");
             return;
           }
+          setLocalDisconnected(false);
           socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM, { matchId });
           socket.emit(SOCKET_EVENTS.MATCH_READY, { matchId });
+        });
+
+        socket.on("disconnect", () => {
+          if (!active) return;
+          const p = phaseRef.current;
+          if (p && p !== "MATCH_FINISHED" && p !== "CANCELLED") {
+            setLocalDisconnected(true);
+            setLocalReconnectSeconds(15);
+          }
         });
 
         socket.on(SOCKET_EVENTS.MATCH_STATE, (state) => {
@@ -192,6 +208,36 @@ export default function MultiplayerMatchPage({
     const timer = window.setInterval(update, 250);
     return () => window.clearInterval(timer);
   }, [rematchState?.expiresAtMs, rematchState?.status]);
+
+  useEffect(() => {
+    if (!localDisconnected) return;
+    const deadline = Date.now() + 15_000;
+    const timer = window.setInterval(() => {
+      const secs = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+      setLocalReconnectSeconds(secs);
+    }, 250);
+    return () => window.clearInterval(timer);
+  }, [localDisconnected]);
+
+  useEffect(() => {
+    const deadline = matchState?.connection?.opponentReconnectDeadlineAtMs;
+    if (!deadline || matchState?.connection?.opponentConnected) {
+      setOpponentReconnectSeconds(0);
+      return;
+    }
+    const update = () => {
+      const serverNow = Date.now() + serverOffsetMsRef.current;
+      setOpponentReconnectSeconds(
+        Math.max(0, Math.ceil((deadline - serverNow) / 1000)),
+      );
+    };
+    update();
+    const timer = window.setInterval(update, 250);
+    return () => window.clearInterval(timer);
+  }, [
+    matchState?.connection?.opponentConnected,
+    matchState?.connection?.opponentReconnectDeadlineAtMs,
+  ]);
 
   // Countdown tick sound during final 3 seconds of active question
   useEffect(() => {
@@ -445,20 +491,50 @@ export default function MultiplayerMatchPage({
 
   const groundTriggerKey = matchState?.delivery?.animationStartAtMs ?? 0;
 
+  const handleConfirmForfeit = () => {
+    setShowLeaveConfirm(false);
+    socketRef.current?.emit(SOCKET_EVENTS.FORFEIT_MATCH, { matchId });
+  };
+
+  const isActiveMatchPhase = Boolean(
+    matchState &&
+      matchState.phase !== "MATCH_FINISHED" &&
+      matchState.phase !== "CANCELLED",
+  );
+
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
       <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-3">
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
-          <button
-            type="button"
-            onClick={handleLeaveMatch}
-            className="inline-flex items-center gap-1.5 font-medium text-[#20251F] hover:text-[#185440]"
-          >
-            <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{APP_NAME}</span>
-          </button>
+          {isActiveMatchPhase ? (
+            <button
+              type="button"
+              onClick={() => setShowLeaveConfirm(true)}
+              className="inline-flex items-center gap-1.5 font-medium text-[#20251F] hover:text-[#AB422B]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{APP_NAME}</span>
+            </button>
+          ) : (
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 font-medium text-[#20251F] hover:text-[#185440]"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>{APP_NAME}</span>
+            </Link>
+          )}
 
           <div className="flex items-center gap-3">
+            {isActiveMatchPhase && (
+              <button
+                type="button"
+                onClick={() => setShowLeaveConfirm(true)}
+                className="text-[#65685F] hover:text-[#AB422B] underline decoration-[#D6D2C5] underline-offset-4"
+              >
+                Leave Match
+              </button>
+            )}
             <button
               type="button"
               onClick={handleToggleSound}
@@ -476,6 +552,69 @@ export default function MultiplayerMatchPage({
             </span>
           </div>
         </header>
+
+        {localDisconnected && isActiveMatchPhase && (
+          <div
+            role="status"
+            className="border border-[#AB422B]/60 bg-[#FCFAF4] px-3 py-2 text-center text-xs text-[#AB422B]"
+          >
+            <div className="font-semibold">Connection lost. Reconnecting…</div>
+            <div className="tabular-nums">
+              Return within {localReconnectSeconds} seconds to continue.
+            </div>
+          </div>
+        )}
+
+        {!localDisconnected &&
+          isActiveMatchPhase &&
+          matchState?.connection &&
+          !matchState.connection.opponentConnected && (
+            <div
+              role="status"
+              className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-2 text-center text-xs text-[#65685F]"
+            >
+              Opponent disconnected. Waiting for reconnection…{" "}
+              <strong className="text-[#20251F] tabular-nums">
+                {opponentReconnectSeconds}s
+              </strong>
+            </div>
+          )}
+
+        {showLeaveConfirm && (
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Leave match confirmation"
+            className="fixed inset-0 z-50 flex items-center justify-center bg-[#20251F]/40 px-4"
+          >
+            <div className="w-full max-w-sm border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-4">
+              <div className="space-y-1">
+                <h2 className="font-editorial text-lg font-semibold text-[#20251F]">
+                  Leave this match?
+                </h2>
+                <p className="text-xs text-[#65685F]">
+                  Leaving will count as a loss. Your opponent will win.
+                </p>
+              </div>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={() => setShowLeaveConfirm(false)}
+                  className="border border-[#185440] bg-[#185440] px-3.5 py-2 text-xs font-semibold text-[#FCFAF4]"
+                >
+                  Continue Playing
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmForfeit}
+                  className="border border-[#AB422B] bg-[#F5F2E9] px-3.5 py-2 text-xs font-medium text-[#AB422B] hover:bg-[#AB422B] hover:text-[#FCFAF4]"
+                >
+                  Leave Match
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
 
         {(error || isCancelled) && (
           <section className="border border-[#AB422B]/50 bg-[#FCFAF4] p-5 text-center space-y-3">

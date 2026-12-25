@@ -3,6 +3,7 @@ import type {
   BatBowlChoice,
   CoinSide,
   MultiplayerCompletedBall,
+  MultiplayerCompletionReason,
   MultiplayerDeliveryPublicState,
   MultiplayerInningsPlayerStats,
   MultiplayerInningsSummary,
@@ -44,7 +45,8 @@ const ANIMATION_LEAD_MS = 100;
 const BAT_IMPACT_MS = 1520;
 const WICKET_IMPACT_MS = 1600;
 const RESULT_DISPLAY_MS = 2600;
-const DISCONNECT_GRACE_MS = 5000;
+const PRE_START_DISCONNECT_GRACE_MS = 5000;
+const ACTIVE_RECONNECT_GRACE_MS = 15000;
 
 const ROOMS_SET_KEY = "fanxi:mm:rooms";
 const REMATCH_SET_KEY = "fanxi:mm:rematches";
@@ -93,6 +95,7 @@ export interface RoomPlayer {
   rating: number;
   ready: boolean;
   disconnectedAtMs: number | null;
+  reconnectDeadlineAtMs: number | null;
 }
 
 interface InternalPendingOutcome {
@@ -222,7 +225,14 @@ export interface MultiplayerRoomRecord {
       | "chased_target"
       | "defended_target"
       | "super_over_win"
-      | "drawn_after_super_overs";
+      | "drawn_after_super_overs"
+      | "forfeit"
+      | "abandoned"
+      | "server_error";
+    completionReason: MultiplayerCompletionReason;
+    forfeitedByRole: "A" | "B" | null;
+    winnerRatingMultiplier: number;
+    loserRatingMultiplier: number;
   } | null;
   cancellationReason: string | null;
 }
@@ -734,6 +744,10 @@ export function evaluateEndOfDeliveryTransition(
       winnerTeamCode: winnerTeam,
       headline,
       reason: isSuperOver ? "super_over_win" : "chased_target",
+      completionReason: "normal",
+      forfeitedByRole: null,
+      winnerRatingMultiplier: room.rankedEligible ? 1 : 0,
+      loserRatingMultiplier: room.rankedEligible ? 1 : 0,
     };
     room.activeDelivery = null;
     room.phase = "MATCH_FINISHED";
@@ -773,6 +787,10 @@ export function evaluateEndOfDeliveryTransition(
       winnerTeamCode: null,
       headline: "Match drawn after 3 tied Super Overs.",
       reason: "drawn_after_super_overs",
+      completionReason: "normal",
+      forfeitedByRole: null,
+      winnerRatingMultiplier: 0,
+      loserRatingMultiplier: 0,
     };
     room.activeDelivery = null;
     room.phase = "MATCH_FINISHED";
@@ -793,6 +811,10 @@ export function evaluateEndOfDeliveryTransition(
     winnerTeamCode: winnerTeam,
     headline,
     reason: isSuperOver ? "super_over_win" : "defended_target",
+    completionReason: "normal",
+    forfeitedByRole: null,
+    winnerRatingMultiplier: room.rankedEligible ? 1 : 0,
+    loserRatingMultiplier: room.rankedEligible ? 1 : 0,
   };
   room.activeDelivery = null;
   room.phase = "MATCH_FINISHED";
@@ -953,6 +975,13 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
           ? room.playerB.playerId
           : null;
 
+    const forfeitedByPlayerId =
+      room.finalResult.forfeitedByRole === "A"
+        ? room.playerA.playerId
+        : room.finalResult.forfeitedByRole === "B"
+          ? room.playerB.playerId
+          : null;
+
     await prisma.multiplayerMatch.upsert({
       where: { id: room.matchId },
       create: {
@@ -969,6 +998,10 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
         playerBRating: room.playerB.rating,
         winnerPlayerId,
         winnerTeamCode: room.finalResult.winnerTeamCode,
+        forfeitedByPlayerId,
+        completionReason: room.finalResult.completionReason,
+        winnerRatingMultiplier: room.finalResult.winnerRatingMultiplier,
+        loserRatingMultiplier: room.finalResult.loserRatingMultiplier,
         headline: room.finalResult.headline,
         reason: room.finalResult.reason,
         summaryPayload: room as unknown as object,
@@ -1057,8 +1090,18 @@ export async function createRoomForMatchedPair(params: {
       difficultyMode: params.difficultyMode,
       createdAtMs: Date.now(),
       phaseDeadlineAtMs: null,
-      playerA: { ...params.playerA, ready: false, disconnectedAtMs: null },
-      playerB: { ...params.playerB, ready: false, disconnectedAtMs: null },
+      playerA: {
+        ...params.playerA,
+        ready: false,
+        disconnectedAtMs: null,
+        reconnectDeadlineAtMs: null,
+      },
+      playerB: {
+        ...params.playerB,
+        ready: false,
+        disconnectedAtMs: null,
+        reconnectDeadlineAtMs: null,
+      },
       toss: null,
       normalFirstBattingRole: null,
       innings: null,
@@ -1093,6 +1136,7 @@ export async function joinAndReadyMatchRoom(
 
     const target = role === "A" ? room.playerA : room.playerB;
     target.disconnectedAtMs = null;
+    target.reconnectDeadlineAtMs = null;
     if (markReady) target.ready = true;
 
     const now = Date.now();
@@ -1267,41 +1311,188 @@ export async function cancelMatchRoom(
   });
 }
 
-export async function markPlayerDisconnectedInMatch(playerId: string): Promise<void> {
-  await ensureRedisConnected();
-  const matchId = await redis.get(activeMatchPlayerKey(playerId));
-  if (!matchId) return;
+const PRE_START_PHASES: readonly MultiplayerMatchPhase[] = [
+  "WAITING_FOR_PLAYERS",
+  "MATCH_INTRO",
+  "TOSS_CALL",
+  "COIN_SPIN",
+  "BAT_BOWL_DECISION",
+];
 
-  await withMatchLock(matchId, async () => {
+export function settleForfeitOrAbandon(
+  room: MultiplayerRoomRecord,
+  params: {
+    completionReason: Exclude<MultiplayerCompletionReason, "normal">;
+    forfeitedByRole: "A" | "B" | null;
+  },
+): boolean {
+  if (room.phase === "MATCH_FINISHED" || room.phase === "CANCELLED") {
+    return false;
+  }
+
+  // Preserve partial innings deliveries without fabricating unplayed balls
+  if (room.innings && room.innings.ballsBowled > 0) {
+    room.completedInnings.push(summarizeInnings(room, room.innings));
+  }
+
+  const { completionReason, forfeitedByRole } = params;
+
+  if (completionReason === "both_disconnected" || completionReason === "server_error") {
+    room.rankedEligible = false;
+    room.finalResult = {
+      winnerRole: null,
+      winnerTeamCode: null,
+      headline:
+        completionReason === "both_disconnected"
+          ? "Match abandoned — No rating change."
+          : "Match ended due to a server error — No rating change.",
+      reason: completionReason === "both_disconnected" ? "abandoned" : "server_error",
+      completionReason,
+      forfeitedByRole: null,
+      winnerRatingMultiplier: 0,
+      loserRatingMultiplier: 0,
+    };
+  } else {
+    const winnerRole: "A" | "B" = forfeitedByRole === "A" ? "B" : "A";
+    const winnerTeam = teamForRole(room, winnerRole);
+    const ranked = room.rankedEligible && room.matchType === "random";
+    room.finalResult = {
+      winnerRole,
+      winnerTeamCode: winnerTeam,
+      headline:
+        completionReason === "intentional_leave"
+          ? `${winnerTeam} won — Opponent left the match.`
+          : `${winnerTeam} won — Opponent disconnected.`,
+      reason: "forfeit",
+      completionReason,
+      forfeitedByRole,
+      winnerRatingMultiplier: ranked ? 1 : 0,
+      loserRatingMultiplier: ranked ? 2 : 0,
+    };
+  }
+
+  room.phase = "MATCH_FINISHED";
+  room.phaseDeadlineAtMs = null;
+  room.activeDelivery = null;
+  return true;
+}
+
+export async function forfeitMatchRoom(
+  matchId: string,
+  playerId: string,
+): Promise<MultiplayerRoomRecord | null> {
+  return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
-    if (!room) return;
-    if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") return;
+    if (!room) return null;
     const role = getPlayerRole(room, playerId);
-    if (!role) return;
-    const target = role === "A" ? room.playerA : room.playerB;
-    if (target.disconnectedAtMs === null) {
-      target.disconnectedAtMs = Date.now();
-      await saveRoom(room);
+    if (!role) throw new Error("You are not a participant in this match.");
+
+    if (room.phase === "MATCH_FINISHED" || room.phase === "CANCELLED") {
+      return room;
     }
+
+    if (PRE_START_PHASES.includes(room.phase)) {
+      room.phase = "CANCELLED";
+      room.phaseDeadlineAtMs = null;
+      room.cancellationReason = "Opponent left the match before start.";
+      await saveRoom(room);
+      await releaseRoomReservations(room);
+      return room;
+    }
+
+    const settled = settleForfeitOrAbandon(room, {
+      completionReason: "intentional_leave",
+      forfeitedByRole: role,
+    });
+    if (settled) {
+      await saveRoom(room);
+      await persistCompletedMatch(room);
+      await releaseRoomReservations(room);
+      void recordPlayedQuestionHistory(room);
+    }
+    return room;
   });
 }
 
-export async function markPlayerReconnectedInMatch(playerId: string): Promise<void> {
+export async function markPlayerDisconnectedInMatch(
+  playerId: string,
+): Promise<MultiplayerRoomRecord | null> {
   await ensureRedisConnected();
   const matchId = await redis.get(activeMatchPlayerKey(playerId));
-  if (!matchId) return;
+  if (!matchId) return null;
 
-  await withMatchLock(matchId, async () => {
+  return withMatchLock(matchId, async () => {
     const room = await getRoom(matchId);
-    if (!room) return;
+    if (!room) return null;
+    if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") return null;
     const role = getPlayerRole(room, playerId);
-    if (!role) return;
+    if (!role) return null;
     const target = role === "A" ? room.playerA : room.playerB;
-    if (target.disconnectedAtMs !== null) {
-      target.disconnectedAtMs = null;
+    if (target.disconnectedAtMs === null) {
+      const now = Date.now();
+      const graceMs = PRE_START_PHASES.includes(room.phase)
+        ? PRE_START_DISCONNECT_GRACE_MS
+        : ACTIVE_RECONNECT_GRACE_MS;
+      target.disconnectedAtMs = now;
+      target.reconnectDeadlineAtMs = now + graceMs;
       await saveRoom(room);
     }
+    return room;
   });
+}
+
+export async function markPlayerReconnectedInMatch(
+  playerId: string,
+): Promise<MultiplayerRoomRecord | null> {
+  await ensureRedisConnected();
+  const matchId = await redis.get(activeMatchPlayerKey(playerId));
+  if (!matchId) return null;
+
+  return withMatchLock(matchId, async () => {
+    const room = await getRoom(matchId);
+    if (!room) return null;
+    if (room.phase === "CANCELLED" || room.phase === "MATCH_FINISHED") return null;
+    const role = getPlayerRole(room, playerId);
+    if (!role) return null;
+    const target = role === "A" ? room.playerA : room.playerB;
+    if (target.disconnectedAtMs !== null || target.reconnectDeadlineAtMs !== null) {
+      target.disconnectedAtMs = null;
+      target.reconnectDeadlineAtMs = null;
+      await saveRoom(room);
+      return room;
+    }
+    return null;
+  });
+}
+
+export async function cancelPendingRematchOnLeave(
+  playerId: string,
+): Promise<{ room: MultiplayerRoomRecord; record: InternalRematchRecord } | null> {
+  await ensureRedisConnected();
+  const pendingMatches = await redis.smembers(REMATCH_SET_KEY);
+  for (const matchId of pendingMatches) {
+    const res = await withMatchLock(matchId, async () => {
+      const room = await getRoom(matchId);
+      if (!room) return null;
+      const role = getPlayerRole(room, playerId);
+      if (!role) return null;
+      const raw = await redis.get(rematchKey(matchId));
+      if (!raw) return null;
+      const rec = JSON.parse(raw) as InternalRematchRecord;
+      if (rec.status !== "pending") return null;
+      const declined: InternalRematchRecord = {
+        ...rec,
+        status: "declined",
+        expiresAtMs: null,
+        message: `${teamForRole(room, role)} left the match.`,
+      };
+      await redis.set(rematchKey(matchId), JSON.stringify(declined), "EX", 60);
+      await redis.srem(REMATCH_SET_KEY, matchId);
+      return { room, record: declined };
+    });
+    if (res) return res;
+  }
+  return null;
 }
 
 export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
@@ -1324,27 +1515,49 @@ export async function tickActiveMatchRooms(): Promise<MultiplayerRoomRecord[]> {
         return null;
       }
 
-      const preStartPhases: MultiplayerMatchPhase[] = [
-        "WAITING_FOR_PLAYERS",
-        "MATCH_INTRO",
-        "TOSS_CALL",
-        "COIN_SPIN",
-        "BAT_BOWL_DECISION",
-      ];
-      if (preStartPhases.includes(room.phase)) {
-        const aTimedOut =
-          room.playerA.disconnectedAtMs !== null &&
-          now - room.playerA.disconnectedAtMs >= DISCONNECT_GRACE_MS;
-        const bTimedOut =
-          room.playerB.disconnectedAtMs !== null &&
-          now - room.playerB.disconnectedAtMs >= DISCONNECT_GRACE_MS;
+      const aExpired =
+        room.playerA.reconnectDeadlineAtMs !== null &&
+        now >= room.playerA.reconnectDeadlineAtMs;
+      const bExpired =
+        room.playerB.reconnectDeadlineAtMs !== null &&
+        now >= room.playerB.reconnectDeadlineAtMs;
 
-        if (aTimedOut || bTimedOut) {
+      if (PRE_START_PHASES.includes(room.phase)) {
+        if (aExpired || bExpired) {
           room.phase = "CANCELLED";
           room.phaseDeadlineAtMs = null;
           room.cancellationReason = "Opponent disconnected before match start.";
           await saveRoom(room);
           await releaseRoomReservations(room);
+          return room;
+        }
+      } else {
+        const bothDisconnected =
+          room.playerA.disconnectedAtMs !== null &&
+          room.playerB.disconnectedAtMs !== null;
+
+        if (bothDisconnected) {
+          if (aExpired && bExpired) {
+            settleForfeitOrAbandon(room, {
+              completionReason: "both_disconnected",
+              forfeitedByRole: null,
+            });
+            await saveRoom(room);
+            await persistCompletedMatch(room);
+            await releaseRoomReservations(room);
+            void recordPlayedQuestionHistory(room);
+            return room;
+          }
+        } else if (aExpired || bExpired) {
+          const forfeitedRole: "A" | "B" = aExpired ? "A" : "B";
+          settleForfeitOrAbandon(room, {
+            completionReason: "disconnect_timeout",
+            forfeitedByRole: forfeitedRole,
+          });
+          await saveRoom(room);
+          await persistCompletedMatch(room);
+          await releaseRoomReservations(room);
+          void recordPlayedQuestionHistory(room);
           return room;
         }
       }
@@ -1610,19 +1823,52 @@ export function toPublicMatchState(
     delivery,
     finalResult:
       room.finalResult && scorecards
-        ? {
-            outcomeType:
+        ? (() => {
+            const outcomeType: "victory" | "defeat" | "draw" =
               room.finalResult.winnerRole === null
                 ? "draw"
                 : room.finalResult.winnerRole === viewerRole
                   ? "victory"
-                  : "defeat",
-            winnerTeamCode: room.finalResult.winnerTeamCode,
-            headline: room.finalResult.headline,
-            reason: room.finalResult.reason,
-            ...scorecards,
-          }
+                  : "defeat";
+            const completionReason = room.finalResult.completionReason ?? "normal";
+            const forfeitByYou =
+              room.finalResult.forfeitedByRole === null
+                ? null
+                : room.finalResult.forfeitedByRole === viewerRole;
+
+            let headline = room.finalResult.headline;
+            if (completionReason === "intentional_leave") {
+              headline =
+                outcomeType === "victory"
+                  ? "Victory — Opponent left the match."
+                  : "Defeat — You left the match.";
+            } else if (completionReason === "disconnect_timeout") {
+              headline =
+                outcomeType === "victory"
+                  ? "Victory — Opponent disconnected."
+                  : "Defeat — Connection timeout.";
+            } else if (completionReason === "both_disconnected") {
+              headline = "Match abandoned — No rating change.";
+            }
+
+            return {
+              outcomeType,
+              winnerTeamCode: room.finalResult.winnerTeamCode,
+              headline,
+              reason: room.finalResult.reason,
+              completionReason,
+              forfeitByYou,
+              winnerRatingMultiplier: room.finalResult.winnerRatingMultiplier ?? 1,
+              loserRatingMultiplier: room.finalResult.loserRatingMultiplier ?? 1,
+              ...scorecards,
+            };
+          })()
         : null,
+    connection: {
+      opponentConnected: opponent.disconnectedAtMs === null,
+      opponentReconnectDeadlineAtMs: opponent.reconnectDeadlineAtMs ?? null,
+      youReconnectDeadlineAtMs: you.reconnectDeadlineAtMs ?? null,
+    },
     rematch: null,
     cancellationReason: room.cancellationReason,
   };
