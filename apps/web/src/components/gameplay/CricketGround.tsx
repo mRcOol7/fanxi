@@ -54,7 +54,7 @@ interface TimelineRenderState {
 // Measured sprite anchor coordinates in ground percentage units
 const ANCHORS = {
   groundBaselineY: 13,
-  release: { x: 18.1, y: 66.8 }, // bowler-delivery frame 4 raised fingertips behind popping crease (left=7%)
+  release: { x: 13.6, y: 66.8 }, // bowler-delivery frame 4 raised fingertips behind popping crease (left=2.5%)
   wicketImpact: { x: 86.5, y: 25 },
   batContact: {
     defensive: { x: 72.1, y: 22.0 }, // batter-defensive frame 3 blade midpoint
@@ -66,7 +66,7 @@ const ANCHORS = {
 const INITIAL_RENDER_STATE: TimelineRenderState = {
   bowlerAnim: "idle",
   bowlerFrame: undefined,
-  bowlerX: -2,
+  bowlerX: -5,
   batterAnim: "idle",
   batterFrame: undefined,
   ballVisible: false,
@@ -168,29 +168,29 @@ export function CricketGround({
         return;
       }
 
-      // 1. Bowler runs from -2% up to 7% (stays behind left white popping crease)
+      // 1. Bowler runs from -5% up to 2.5% (delivery stride front foot stays behind white popping crease)
       let bowlerAnim: BowlerAnimState = "idle";
       let bowlerFrame: number | undefined = undefined;
-      let bowlerX = -2;
+      let bowlerX = -5;
 
       if (t < T_RUNUP_END) {
         const u = t / T_RUNUP_END;
         bowlerAnim = "runup";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = -2 + u * 9; // -2% -> 7%
+        bowlerX = -5 + u * 7.5; // -5% -> 2.5%
       } else if (t < T_DELIVERY_END) {
         const u = (t - T_RUNUP_END) / (T_DELIVERY_END - T_RUNUP_END);
         bowlerAnim = "delivery";
         bowlerFrame = Math.min(5, Math.floor(u * 6));
-        bowlerX = 7;
+        bowlerX = 2.5;
       } else if (t < T_DELIVERY_END + 220) {
         bowlerAnim = "delivery";
         bowlerFrame = 5;
-        bowlerX = 7;
+        bowlerX = 2.5;
       } else {
         bowlerAnim = "idle";
         bowlerFrame = undefined;
-        bowlerX = 7;
+        bowlerX = 2.5;
       }
 
       // 2. Batter swing aligned so blade contact frame lands at T_BAT_CONTACT
