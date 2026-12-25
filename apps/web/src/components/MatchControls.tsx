@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { ChevronDown, ChevronUp } from "lucide-react";
+import type { PracticeCategoryAvailability } from "@fanxi/shared";
 import {
   DIFFICULTY_LEVELS,
   MORE_CATEGORIES,
@@ -17,6 +18,9 @@ interface MatchControlsProps {
   onSelectCategory: (category: QuizCategory) => void;
   selectedDifficulty: DifficultyLevel;
   onSelectDifficulty: (difficulty: DifficultyLevel) => void;
+  availability?: PracticeCategoryAvailability[];
+  canPractice: boolean;
+  onOpenPracticeSetup: () => void;
   onOpenModal: (topic: InfoModalTopic) => void;
 }
 
@@ -25,9 +29,21 @@ export function MatchControls({
   onSelectCategory,
   selectedDifficulty,
   onSelectDifficulty,
+  availability = [],
+  canPractice,
+  onOpenPracticeSetup,
   onOpenModal,
 }: MatchControlsProps) {
   const [showMoreCategories, setShowMoreCategories] = useState(false);
+
+  const isCategoryReady = (category: string): boolean => {
+    if (availability.length === 0) return true;
+    const entry = availability.find((a) => a.category === category);
+    if (!entry) return true;
+    return selectedDifficulty === "Advanced"
+      ? entry.advancedReady
+      : entry.standardReady;
+  };
 
   const isMoreCategorySelected = (MORE_CATEGORIES as readonly string[]).includes(
     selectedCategory,
@@ -47,10 +63,17 @@ export function MatchControls({
         <div className="flex flex-wrap items-center gap-1.5">
           {PRIMARY_CATEGORIES.map((category) => {
             const isSelected = category === selectedCategory;
+            const ready = isCategoryReady(category);
             return (
               <button
                 key={category}
                 type="button"
+                disabled={!ready}
+                title={
+                  ready
+                    ? category
+                    : `Insufficient approved ${selectedDifficulty} questions for ${category}`
+                }
                 onClick={() => {
                   onSelectCategory(category);
                   setShowMoreCategories(false);
@@ -61,6 +84,7 @@ export function MatchControls({
                   isSelected
                     ? "bg-[#185440] font-medium text-[#FCFAF4]"
                     : "bg-[#FCFAF4] text-[#20251F] hover:bg-[#FCFAF4]/80 border border-[#D6D2C5]/70",
+                  !ready && "opacity-45 cursor-not-allowed",
                 )}
               >
                 {category}
@@ -96,10 +120,17 @@ export function MatchControls({
           >
             {MORE_CATEGORIES.map((category) => {
               const isSelected = category === selectedCategory;
+              const ready = isCategoryReady(category);
               return (
                 <button
                   key={category}
                   type="button"
+                  disabled={!ready}
+                  title={
+                    ready
+                      ? category
+                      : `Insufficient approved ${selectedDifficulty} questions for ${category}`
+                  }
                   onClick={() => {
                     onSelectCategory(category);
                     setShowMoreCategories(false);
@@ -110,6 +141,7 @@ export function MatchControls({
                     isSelected
                       ? "bg-[#185440] font-medium text-[#FCFAF4]"
                       : "bg-[#FCFAF4] text-[#20251F] hover:text-[#185440]",
+                    !ready && "opacity-45 cursor-not-allowed",
                   )}
                 >
                   {category}
@@ -178,11 +210,15 @@ export function MatchControls({
           <div className="flex items-center gap-4 text-xs">
             <button
               type="button"
-              disabled
-              aria-disabled="true"
-              className="font-medium text-[#65685F]/70 cursor-not-allowed"
+              onClick={onOpenPracticeSetup}
+              className={cn(
+                "font-semibold underline decoration-[#185440] underline-offset-4",
+                canPractice
+                  ? "text-[#185440] hover:opacity-80"
+                  : "text-[#65685F] hover:text-[#20251F]",
+              )}
             >
-              Practice
+              Practice (Unranked)
             </button>
             <button
               type="button"
@@ -194,7 +230,7 @@ export function MatchControls({
           </div>
 
           <p className="text-[11px] text-[#65685F]">
-            Online matches and practice are coming soon.
+            Online multiplayer opens soon. Practice vs computer is live.
           </p>
         </div>
       </div>

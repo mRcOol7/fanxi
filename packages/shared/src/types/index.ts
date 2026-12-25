@@ -101,3 +101,125 @@ export interface PublicDeliveryRevealPayload {
   correctAnswerText: string;
   explanation: string | null;
 }
+
+export type BotDifficulty = "beginner" | "intermediate" | "expert";
+
+export interface PracticeCategoryAvailability {
+  category: string;
+  standardReady: boolean;
+  advancedReady: boolean;
+}
+
+export interface PracticeSetupRequest {
+  opponentTeamCode: string; // team code or "random"
+  botDifficulty: BotDifficulty;
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+}
+
+export type PracticePhase =
+  | "TOSS_SELECTION"
+  | "TOSS_DECISION"
+  | "INNINGS_START"
+  | "STRATEGY_SELECTION"
+  | "QUESTION_ACTIVE"
+  | "ANSWER_LOCKED"
+  | "DELIVERY_RESULT"
+  | "INNINGS_BREAK"
+  | "SUPER_OVER"
+  | "MATCH_FINISHED";
+
+export interface PracticeCompletedBall {
+  ballNumber: number;
+  overNotation: string;
+  questionText: string;
+  strategy: "Defensive" | "Balanced" | "Aggressive";
+  userOutcome: "Correct" | "Wrong" | "Timeout";
+  opponentOutcome: "Correct" | "Wrong" | "Timeout";
+  correctAnswer: string;
+  explanation: string | null;
+  resultLabel: string;
+  updatedScore: string;
+}
+
+export interface PracticeInningsSummary {
+  label: string;
+  battingTeamCode: string;
+  runs: number;
+  wickets: number;
+  overs: string;
+  fours: number;
+  sixes: number;
+  balls: PracticeCompletedBall[];
+}
+
+export interface PracticeTeamScorecard {
+  teamCode: string;
+  runs: number;
+  ballsFaced: number;
+  wicketsLost: number;
+  wicketsTaken: number;
+  fours: number;
+  sixes: number;
+  dotBalls: number;
+  strikeRate: string;
+  bowlingEconomy: string;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  timeouts: number;
+  accuracy: string;
+  strategies: { defensive: number; balanced: number; aggressive: number };
+}
+
+export interface PracticePublicState {
+  matchId: string;
+  isPractice: true;
+  category: string;
+  difficultyMode: "Standard" | "Advanced";
+  botDifficulty: BotDifficulty;
+  userTeamCode: string;
+  opponentTeamCode: string;
+  phase: PracticePhase;
+  serverNowMs: number;
+  deadlineMs: number | null;
+  toss: {
+    userCalledSide: "heads" | "tails" | null;
+    revealedSide: "heads" | "tails" | null;
+    winner: "user" | "bot" | null;
+  };
+  role: "batting" | "bowling";
+  innings: {
+    inningsNumber: 1 | 2;
+    superOverRound: number;
+    runs: number;
+    wickets: number;
+    ballsBowled: number;
+    maxBalls: number;
+    maxWickets: number;
+    overNotation: string;
+    target: number | null;
+    defensiveLeft: number;
+    deliveries: string[];
+  };
+  selectedStrategy: "defensive" | "balanced" | "aggressive" | null;
+  question: PublicDeliveryPayload | null;
+  userAnswerLocked: boolean;
+  lockedOptionTempId: string | null;
+  opponentAnswered: boolean;
+  lastDeliveryResult: {
+    runs: number;
+    isWicket: boolean;
+    label: string;
+    explanation: string;
+    reveal: PublicDeliveryRevealPayload;
+  } | null;
+  completedInnings: PracticeInningsSummary[];
+  superOverInnings: PracticeInningsSummary[];
+  finalResult: {
+    outcomeType: "victory" | "defeat" | "draw";
+    winnerTeamCode: string | null;
+    headline: string;
+    teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
+    superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
+  } | null;
+}

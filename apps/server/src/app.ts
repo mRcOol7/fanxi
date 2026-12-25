@@ -4,6 +4,7 @@ import { env } from "./config/env";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware";
 import { healthRouter } from "./routes/health.routes";
 import { playerRouter } from "./routes/player.routes";
+import { practiceRouter } from "./routes/practice.routes";
 import { sessionRouter } from "./routes/session.routes";
 import { teamRouter } from "./routes/team.routes";
 
@@ -22,6 +23,7 @@ export function createApp() {
   app.use("/api/session", sessionRouter);
   app.use("/api/teams", teamRouter);
   app.use("/api/player", playerRouter);
+  app.use("/api/practice", practiceRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

@@ -14,6 +14,7 @@ function loadImage(src: string): Promise<HTMLImageElement | null> {
 
 export async function generateMatchResultPng(
   fixture: MatchResultFixture,
+  options?: { isPractice?: boolean },
 ): Promise<Blob> {
   const canvas = document.createElement("canvas");
   canvas.width = 1200;
@@ -45,7 +46,11 @@ export async function generateMatchResultPng(
   }
   ctx.fillStyle = "#20251F";
   ctx.font = "bold 30px Georgia, serif";
-  ctx.fillText("FanXI — Brain Cricket", crest ? 154 : 96, 114);
+  ctx.fillText(
+    options?.isPractice ? "FanXI — Practice Match" : "FanXI — Brain Cricket",
+    crest ? 154 : 96,
+    114,
+  );
 
   ctx.fillStyle = "#65685F";
   ctx.font = "18px system-ui, sans-serif";

@@ -1,7 +1,9 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import type {
+  PracticeCategoryAvailability,
   PublicPlayerPreferences,
   PublicPlayerStats,
   UpdatePreferencesRequest,
@@ -11,6 +13,7 @@ import { GlobalRankings } from "@/components/GlobalRankings";
 import { Header } from "@/components/Header";
 import { InfoModal } from "@/components/InfoModal";
 import { MatchControls } from "@/components/MatchControls";
+import { PracticeSetupModal } from "@/components/PracticeSetupModal";
 import { TeamSelector } from "@/components/TeamSelector";
 import { YourStatsSection } from "@/components/YourStatsSection";
 import type {
@@ -26,6 +29,10 @@ import {
   savePlayerPreferences,
   savePlayerTeam,
 } from "@/services/player.service";
+import {
+  fetchPracticeAvailability,
+  startPracticeMatch,
+} from "@/services/practice.service";
 import { soundManager } from "@/services/sound.service";
 
 type SyncMessage = {
@@ -52,7 +59,12 @@ export default function HomePage() {
   const [teamError, setTeamError] = useState<string | null>(null);
   const [prefError, setPrefError] = useState<string | null>(null);
   const [modalTopic, setModalTopic] = useState<InfoModalTopic | null>(null);
+  const [availability, setAvailability] = useState<PracticeCategoryAvailability[]>([]);
+  const [practiceSetupOpen, setPracticeSetupOpen] = useState(false);
+  const [startingPractice, setStartingPractice] = useState(false);
+  const [practiceError, setPracticeError] = useState<string | null>(null);
 
+  const router = useRouter();
   const channelRef = useRef<BroadcastChannel | null>(null);
   const { status: socketStatus } = useSocketStatus(sessionReady);
 
@@ -109,6 +121,9 @@ export default function HomePage() {
     }
 
     void bootstrapSession();
+    void fetchPracticeAvailability().then((list) => {
+      if (active) setAvailability(list);
+    }).catch(() => {});
 
     return () => {
       active = false;
@@ -211,6 +226,16 @@ export default function HomePage() {
             onSelectCategory={(cat) => void handleUpdatePreferences({ category: cat })}
             selectedDifficulty={selectedDifficulty}
             onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
+            availability={availability}
+            canPractice={Boolean(selectedTeamId)}
+            onOpenPracticeSetup={() => {
+              if (!selectedTeamId) {
+                setTeamError("Please select your IPL team before starting practice.");
+                return;
+              }
+              setPracticeError(null);
+              setPracticeSetupOpen(true);
+            }}
             onOpenModal={setModalTopic}
           />
 
@@ -223,6 +248,43 @@ export default function HomePage() {
       </div>
 
       <InfoModal topic={modalTopic} onClose={() => setModalTopic(null)} />
+
+      <PracticeSetupModal
+        isOpen={practiceSetupOpen}
+        userTeamId={selectedTeamId}
+        category={selectedCategory}
+        difficultyMode={selectedDifficulty}
+        isStarting={startingPractice}
+        errorMessage={practiceError}
+        onClose={() => setPracticeSetupOpen(false)}
+        onStart={async ({ opponentTeamCode, botDifficulty }) => {
+          if (!csrfToken) {
+            setPracticeError("Session is not ready yet.");
+            return;
+          }
+          setStartingPractice(true);
+          setPracticeError(null);
+          try {
+            await startPracticeMatch(
+              {
+                opponentTeamCode,
+                botDifficulty,
+                category: selectedCategory,
+                difficultyMode: selectedDifficulty,
+              },
+              csrfToken,
+            );
+            setPracticeSetupOpen(false);
+            router.push("/practice");
+          } catch (err) {
+            setPracticeError(
+              err instanceof Error ? err.message : "Could not start practice match.",
+            );
+          } finally {
+            setStartingPractice(false);
+          }
+        }}
+      />
     </div>
   );
 }

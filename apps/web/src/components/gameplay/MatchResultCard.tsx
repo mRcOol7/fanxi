@@ -15,9 +15,17 @@ import { cn } from "@/utils/cn";
 
 interface MatchResultCardProps {
   fixture: MatchResultFixture;
+  isPractice?: boolean;
+  onPlayAgain?: () => void;
+  onRematch?: () => void;
 }
 
-export function MatchResultCard({ fixture }: MatchResultCardProps) {
+export function MatchResultCard({
+  fixture,
+  isPractice = false,
+  onPlayAgain,
+  onRematch,
+}: MatchResultCardProps) {
   const [expandedInnings, setExpandedInnings] = useState<Record<string, boolean>>({});
   const [shareStatus, setShareStatus] = useState<string | null>(null);
 
@@ -39,7 +47,7 @@ export function MatchResultCard({ fixture }: MatchResultCardProps) {
   const handleShare = async () => {
     setShareStatus("Generating image...");
     try {
-      const blob = await generateMatchResultPng(fixture);
+      const blob = await generateMatchResultPng(fixture, { isPractice });
       const file = new File([blob], "fanxi-match-result.png", {
         type: "image/png",
       });
@@ -95,7 +103,9 @@ export function MatchResultCard({ fixture }: MatchResultCardProps) {
           >
             {badgeLabel}
           </span>
-          <span className="text-[#65685F]">Match Complete</span>
+          <span className="text-[#65685F]">
+            {isPractice ? "Practice Match" : "Match Complete"}
+          </span>
         </div>
 
         {winnerTeam && (
@@ -219,18 +229,30 @@ export function MatchResultCard({ fixture }: MatchResultCardProps) {
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            className="min-h-[40px] bg-[#185440]/60 px-3 py-2 text-xs font-medium text-[#FCFAF4] cursor-not-allowed"
+            disabled={!onPlayAgain}
+            aria-disabled={!onPlayAgain}
+            onClick={onPlayAgain}
+            className={cn(
+              "min-h-[40px] px-3 py-2 text-xs font-medium text-[#FCFAF4]",
+              onPlayAgain
+                ? "bg-[#185440] hover:opacity-95"
+                : "bg-[#185440]/60 cursor-not-allowed",
+            )}
           >
             Play Again
           </button>
 
           <button
             type="button"
-            disabled
-            aria-disabled="true"
-            className="min-h-[40px] border border-[#185440]/45 px-3 py-2 text-xs font-medium text-[#185440]/65 cursor-not-allowed"
+            disabled={!onRematch}
+            aria-disabled={!onRematch}
+            onClick={onRematch}
+            className={cn(
+              "min-h-[40px] border px-3 py-2 text-xs font-medium",
+              onRematch
+                ? "border-[#185440] text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+                : "border-[#185440]/45 text-[#185440]/65 cursor-not-allowed",
+            )}
           >
             Rematch
           </button>
