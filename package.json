@@ -14,6 +14,7 @@
     "questions:seed": "pnpm --filter @fanxi/server questions:seed",
     "questions:import": "pnpm --filter @fanxi/server questions:import",
     "questions:stats": "pnpm --filter @fanxi/server questions:stats",
+    "questions:reports": "pnpm --filter @fanxi/server questions:reports",
     "services:up": "docker compose up -d",
     "services:down": "docker compose down"
   }

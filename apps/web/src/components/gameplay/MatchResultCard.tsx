@@ -7,6 +7,7 @@ import type {
   PlayerMatchRatingChange,
   TeamMatchContribution,
 } from "@fanxi/shared";
+import { ReportQuestionModal } from "@/components/gameplay/ReportQuestionModal";
 import { TeamLogo } from "@/components/TeamLogo";
 import { IPL_TEAMS } from "@/config/teams";
 import type {
@@ -29,6 +30,8 @@ interface MatchResultCardProps {
   teamContribution?: TeamMatchContribution | null;
   youTeamCode?: string;
   opponentTeamCode?: string;
+  matchId?: string;
+  csrfToken?: string | null;
   onPlayAgain?: () => void;
   onRematch?: () => void;
   onCreateNewRoom?: () => void;
@@ -43,12 +46,25 @@ export function MatchResultCard({
   teamContribution = null,
   youTeamCode,
   opponentTeamCode,
+  matchId,
+  csrfToken = null,
   onPlayAgain,
   onRematch,
   onCreateNewRoom,
 }: MatchResultCardProps) {
   const [expandedInnings, setExpandedInnings] = useState<Record<string, boolean>>({});
   const [shareStatus, setShareStatus] = useState<string | null>(null);
+  const [reportedBalls, setReportedBalls] = useState<Record<string, boolean>>({});
+  const [reportTarget, setReportTarget] = useState<{
+    key: string;
+    questionText: string;
+    matchBall: {
+      matchId: string;
+      superOverRound: number;
+      inningsNumber: number;
+      ballNumber: number;
+    };
+  } | null>(null);
 
   const winnerTeam = fixture.winnerTeamId
     ? IPL_TEAMS.find((t) => t.id === fixture.winnerTeamId) ?? null
@@ -319,9 +335,37 @@ export function MatchResultCard({
                         </span>
                       </div>
                       <p className="text-[#20251F]">{b.questionText}</p>
-                      <div className="text-[11px] text-[#65685F]">
-                        You: {b.userOutcome} · Opp: {b.opponentOutcome} · Answer:{" "}
-                        <strong className="text-[#20251F]">{b.correctAnswer}</strong>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[#65685F]">
+                        <span>
+                          You: {b.userOutcome} · Opp: {b.opponentOutcome} · Answer:{" "}
+                          <strong className="text-[#20251F]">{b.correctAnswer}</strong>
+                        </span>
+                        {matchId && csrfToken && (
+                          <button
+                            type="button"
+                            disabled={Boolean(reportedBalls[`${inn.label}-${b.ballNumber}`])}
+                            onClick={() => {
+                              const soMatch = /Super Over\s*(\d+)/i.exec(inn.label);
+                              const superOverRound = soMatch ? Number(soMatch[1]) : 0;
+                              const inningsNumber = inn.label.includes("2nd") ? 2 : 1;
+                              setReportTarget({
+                                key: `${inn.label}-${b.ballNumber}`,
+                                questionText: b.questionText,
+                                matchBall: {
+                                  matchId,
+                                  superOverRound,
+                                  inningsNumber,
+                                  ballNumber: b.ballNumber,
+                                },
+                              });
+                            }}
+                            className="shrink-0 underline underline-offset-2 hover:text-[#20251F] disabled:no-underline disabled:opacity-60"
+                          >
+                            {reportedBalls[`${inn.label}-${b.ballNumber}`]
+                              ? "Reported"
+                              : "Report question"}
+                          </button>
+                        )}
                       </div>
                       <p className="text-[11px] text-[#65685F]">{b.explanation}</p>
                     </div>
@@ -406,6 +450,21 @@ export function MatchResultCard({
           {shareStatus && <span className="text-[11px] text-[#185440]">{shareStatus}</span>}
         </div>
       </section>
+
+      {reportTarget && csrfToken && (
+        <ReportQuestionModal
+          questionText={reportTarget.questionText}
+          matchBall={reportTarget.matchBall}
+          csrfToken={csrfToken}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={() => {
+            setReportedBalls((prev) => ({
+              ...prev,
+              [reportTarget.key]: true,
+            }));
+          }}
+        />
+      )}
     </div>
   );
 }

@@ -68,6 +68,7 @@ model AnonymousPlayer {
   ratingHistory          PlayerRatingHistory[]
   teamDailyContributions TeamDailyContribution[]
   fairPlayEvents         FairPlayEvent[]
+  questionReports        QuestionReport[]
 
   @@index([selectedTeamId])
 }
@@ -178,6 +179,7 @@ model Question {
   options      QuestionOption[]
   translations QuestionTranslation[]
   history      PlayerQuestionHistory[]
+  reports      QuestionReport[]
 
   @@index([categoryId, difficulty, reviewStatus, isActive])
   @@index([textHash])
@@ -464,6 +466,25 @@ model FairPlayEvent {
 
   @@index([playerId, createdAt])
   @@index([eventType, createdAt])
+}
+
+model QuestionReport {
+  id         String    @id @default(uuid())
+  questionId String
+  playerId   String
+  matchId    String?
+  reason     String
+  comment    String?
+  status     String    @default("pending")
+  createdAt  DateTime  @default(now())
+  resolvedAt DateTime?
+
+  question Question        @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  player   AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, questionId])
+  @@index([status, createdAt])
+  @@index([questionId])
 }
 
 model MultiplayerDelivery {

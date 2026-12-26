@@ -24,6 +24,7 @@ import { InningsTransitionCard } from "@/components/gameplay/InningsTransitionCa
 import { MatchIntroCard } from "@/components/gameplay/MatchIntroCard";
 import { MatchResultCard } from "@/components/gameplay/MatchResultCard";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
+import { ReportQuestionModal } from "@/components/gameplay/ReportQuestionModal";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { SpriteAnimation } from "@/components/gameplay/SpriteAnimation";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
@@ -62,6 +63,13 @@ export default function MultiplayerMatchPage({
   const [localReconnectSeconds, setLocalReconnectSeconds] = useState<number>(15);
   const [opponentReconnectSeconds, setOpponentReconnectSeconds] = useState<number>(15);
   const [showLeaveConfirm, setShowLeaveConfirm] = useState<boolean>(false);
+  const [reportedDeliveryIds, setReportedDeliveryIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [reportTarget, setReportTarget] = useState<{
+    deliveryId: string;
+    questionText: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const socketRef = useRef<FanXISocket | null>(null);
@@ -867,6 +875,23 @@ export default function MultiplayerMatchPage({
                   <QuestionCard
                     {...questionCardProps}
                     onSelectOption={handleSelectOptionIndex}
+                    isReported={Boolean(
+                      matchState.delivery?.question?.deliveryId &&
+                        reportedDeliveryIds[
+                          matchState.delivery.question.deliveryId
+                        ],
+                    )}
+                    onReportQuestion={
+                      csrfToken && matchState.delivery?.question
+                        ? () =>
+                            setReportTarget({
+                              deliveryId:
+                                matchState.delivery!.question!.deliveryId,
+                              questionText:
+                                matchState.delivery!.question!.questionText,
+                            })
+                        : undefined
+                    }
                   />
                 )}
               </div>
@@ -947,6 +972,8 @@ export default function MultiplayerMatchPage({
                   teamContribution={matchState.finalResult?.teamContribution ?? null}
                   youTeamCode={matchState.you.teamCode}
                   opponentTeamCode={matchState.opponent.teamCode}
+                  matchId={matchState.matchId}
+                  csrfToken={csrfToken}
                   onPlayAgain={handlePlayAgain}
                   onCreateNewRoom={() => router.push("/")}
                   onRematch={
@@ -958,6 +985,21 @@ export default function MultiplayerMatchPage({
           </>
         )}
       </div>
+
+      {reportTarget && csrfToken && (
+        <ReportQuestionModal
+          questionText={reportTarget.questionText}
+          deliveryId={reportTarget.deliveryId}
+          csrfToken={csrfToken}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={() => {
+            setReportedDeliveryIds((prev) => ({
+              ...prev,
+              [reportTarget.deliveryId]: true,
+            }));
+          }}
+        />
+      )}
     </div>
   );
 }

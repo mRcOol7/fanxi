@@ -18,6 +18,7 @@ import { DeliveryHistory } from "@/components/gameplay/DeliveryHistory";
 import { InningsTransitionCard } from "@/components/gameplay/InningsTransitionCard";
 import { MatchResultCard } from "@/components/gameplay/MatchResultCard";
 import { QuestionCard } from "@/components/gameplay/QuestionCard";
+import { ReportQuestionModal } from "@/components/gameplay/ReportQuestionModal";
 import { ScoreboardBar } from "@/components/gameplay/ScoreboardBar";
 import { StrategySelector } from "@/components/gameplay/StrategySelector";
 import { IPL_TEAMS, type TeamId } from "@/config/teams";
@@ -143,6 +144,13 @@ export default function PracticeMatchPage() {
 
   const [soundEnabled, setSoundEnabled] = useState(true);
   const [vibrationEnabled, setVibrationEnabled] = useState(true);
+  const [reportedDeliveryIds, setReportedDeliveryIds] = useState<
+    Record<string, boolean>
+  >({});
+  const [reportTarget, setReportTarget] = useState<{
+    deliveryId: string;
+    questionText: string;
+  } | null>(null);
   const [exitModalOpen, setExitModalOpen] = useState(false);
 
   const lastDeliveryIdRef = useRef<string | null>(null);
@@ -696,6 +704,18 @@ export default function PracticeMatchPage() {
                     : ""
                 }
                 onSelectOption={(idx) => void handleSelectOption(idx)}
+                isReported={Boolean(
+                  reportedDeliveryIds[match.question.deliveryId],
+                )}
+                onReportQuestion={
+                  csrfToken
+                    ? () =>
+                        setReportTarget({
+                          deliveryId: match.question!.deliveryId,
+                          questionText: match.question!.questionText,
+                        })
+                    : undefined
+                }
               />
             )}
           </div>
@@ -710,6 +730,22 @@ export default function PracticeMatchPage() {
           />
         )}
       </div>
+
+      {/* Report Question Modal */}
+      {reportTarget && csrfToken && (
+        <ReportQuestionModal
+          questionText={reportTarget.questionText}
+          deliveryId={reportTarget.deliveryId}
+          csrfToken={csrfToken}
+          onClose={() => setReportTarget(null)}
+          onSubmitted={() => {
+            setReportedDeliveryIds((prev) => ({
+              ...prev,
+              [reportTarget.deliveryId]: true,
+            }));
+          }}
+        />
+      )}
 
       {/* Exit Confirmation Modal */}
       {exitModalOpen && (

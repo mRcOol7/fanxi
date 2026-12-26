@@ -12,6 +12,7 @@ import type {
   PublicDeliveryRevealPayload,
 } from "@fanxi/shared";
 import { prisma } from "../config/database";
+import { registerReportableDelivery } from "../questions/report.service";
 import {
   BrainCricketMatch,
   buildViewerDeliveryCommentary,
@@ -578,6 +579,12 @@ function recordSettledDelivery(
     explanation,
     reveal: isUserBatting ? reveal.batterReveal : reveal.bowlerReveal,
   };
+  void registerReportableDelivery({
+    playerId: session.playerId,
+    deliveryId: reveal.batterReveal.deliveryId,
+    questionId: q.internalQuestionId,
+    matchId: session.matchId,
+  });
   session.phase = "DELIVERY_RESULT";
   session.deadlineMs = null;
 }

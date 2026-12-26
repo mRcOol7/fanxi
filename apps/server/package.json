@@ -12,7 +12,8 @@
     "db:seed": "tsx prisma/seed.ts",
     "questions:seed": "tsx src/questions/cli.ts seed",
     "questions:import": "tsx src/questions/cli.ts import",
-    "questions:stats": "tsx src/questions/cli.ts stats"
+    "questions:stats": "tsx src/questions/cli.ts stats",
+    "questions:reports": "tsx src/questions/cli.ts reports"
   },
   "dependencies": {
     "@fanxi/shared": "workspace:*",

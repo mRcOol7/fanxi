@@ -33,6 +33,7 @@ import {
   type PlayerDeliveryState,
   type SelectedMatchQuestion,
 } from "../questions/selection.service";
+import { registerReportableDelivery } from "../questions/report.service";
 import {
   getPlayerCategoryRatingValue,
   settleRankedMatchRatings,
@@ -713,6 +714,22 @@ function revealDeliveryResult(room: MultiplayerRoomRecord, now: number): void {
   }
 
   d.revealed = true;
+  if (d.questionA) {
+    void registerReportableDelivery({
+      playerId: room.playerA.playerId,
+      deliveryId: d.deliveryId,
+      questionId: d.questionA.internalQuestionId,
+      matchId: room.matchId,
+    });
+  }
+  if (d.questionB) {
+    void registerReportableDelivery({
+      playerId: room.playerB.playerId,
+      deliveryId: d.deliveryId,
+      questionId: d.questionB.internalQuestionId,
+      matchId: room.matchId,
+    });
+  }
   room.phase = "DELIVERY_RESULT";
   room.phaseDeadlineAtMs = now + RESULT_DISPLAY_MS;
 }

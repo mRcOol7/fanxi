@@ -1,5 +1,5 @@
 import path from "path";
-import { disconnectPostgres } from "../config/database";
+import { disconnectPostgres, prisma } from "../config/database";
 import { ensureCategoriesAndSources } from "./categories";
 import { importCricsheetDirectory } from "./cricsheet.importer";
 import { importQuestionsFromFile } from "./file.importer";
@@ -106,6 +106,70 @@ async function runStats(): Promise<void> {
   console.log(JSON.stringify(stats, null, 2));
 }
 
+async function runReports(args: string[]): Promise<void> {
+  const action = args[0];
+
+  if (action === "resolve" || action === "dismiss") {
+    const reportId = args[1];
+    if (!reportId) {
+      throw new Error(`Usage: pnpm questions:reports ${action} <reportId>`);
+    }
+    const nextStatus = action === "resolve" ? "resolved" : "dismissed";
+    const updated = await prisma.questionReport.update({
+      where: { id: reportId },
+      data: {
+        status: nextStatus,
+        resolvedAt: new Date(),
+      },
+    });
+    console.log(
+      JSON.stringify({
+        reportId: updated.id,
+        status: updated.status,
+        resolvedAt: updated.resolvedAt?.toISOString() ?? null,
+      }),
+    );
+    return;
+  }
+
+  const reports = await prisma.questionReport.findMany({
+    where: { status: "pending" },
+    orderBy: { createdAt: "desc" },
+    include: {
+      question: {
+        select: {
+          text: true,
+          options: {
+            where: { isCorrect: true },
+            select: { text: true },
+          },
+        },
+      },
+    },
+  });
+
+  const reporterCounts = await prisma.questionReport.groupBy({
+    by: ["questionId"],
+    _count: { playerId: true },
+  });
+  const countMap = new Map(
+    reporterCounts.map((r) => [r.questionId, r._count.playerId]),
+  );
+
+  const formatted = reports.map((r) => ({
+    reportId: r.id,
+    question: r.question.text,
+    correctAnswer: r.question.options[0]?.text ?? null,
+    reason: r.reason,
+    comment: r.comment,
+    distinctReporters: countMap.get(r.questionId) ?? 1,
+    status: r.status,
+    createdAt: r.createdAt.toISOString(),
+  }));
+
+  console.log(JSON.stringify({ pendingCount: formatted.length, reports: formatted }, null, 2));
+}
+
 async function main(): Promise<void> {
   const [command, ...rest] = process.argv.slice(2);
   try {
@@ -115,8 +179,12 @@ async function main(): Promise<void> {
       await runImport(rest);
     } else if (command === "stats") {
       await runStats();
+    } else if (command === "reports") {
+      await runReports(rest);
     } else {
-      throw new Error(`Unknown command: ${command}. Use seed | import | stats`);
+      throw new Error(
+        `Unknown command: ${command}. Use seed | import | stats | reports`,
+      );
     }
   } finally {
     await disconnectPostgres();

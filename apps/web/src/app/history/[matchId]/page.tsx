@@ -14,7 +14,10 @@ import type {
   InningsSummary,
   MatchResultFixture,
 } from "@/features/gameplay/resultFixtures";
-import { fetchHistoricalMatch } from "@/services/player.service";
+import {
+  fetchHistoricalMatch,
+  initAnonymousSession,
+} from "@/services/player.service";
 
 function toFixture(state: MultiplayerMatchStatePayload): MatchResultFixture {
   const final = state.finalResult!;
@@ -105,14 +108,20 @@ export default function HistoricalMatchDetailPage() {
 
   const [matchState, setMatchState] =
     useState<MultiplayerMatchStatePayload | null>(null);
+  const [csrfToken, setCsrfToken] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
-    void fetchHistoricalMatch(matchId)
-      .then((res) => {
+    void initAnonymousSession()
+      .then((sess) => {
         if (!active) return;
+        setCsrfToken(sess.csrfToken);
+        return fetchHistoricalMatch(matchId);
+      })
+      .then((res) => {
+        if (!active || !res) return;
         setMatchState(res.match);
       })
       .catch((err) => {
@@ -181,6 +190,8 @@ export default function HistoricalMatchDetailPage() {
             teamContribution={matchState.finalResult?.teamContribution ?? null}
             youTeamCode={matchState.you.teamCode}
             opponentTeamCode={matchState.opponent.teamCode}
+            matchId={matchState.matchId}
+            csrfToken={csrfToken}
           />
         ) : null}
       </div>

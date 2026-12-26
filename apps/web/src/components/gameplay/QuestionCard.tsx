@@ -19,6 +19,8 @@ interface QuestionCardProps {
   opponentAnswered: boolean;
   resultSummary: string;
   onSelectOption: (index: number) => void;
+  isReported?: boolean;
+  onReportQuestion?: () => void;
 }
 
 const STATUS_LABELS: Record<AnswerStatus, string> = {
@@ -46,6 +48,8 @@ export function QuestionCard({
   opponentAnswered,
   resultSummary,
   onSelectOption,
+  isReported = false,
+  onReportQuestion,
 }: QuestionCardProps) {
   const isWaitingForStrategy = phase === "strategy_selection";
   const isLocked = lockedOptionIndex !== null || phase !== "question_active";
@@ -185,8 +189,20 @@ export function QuestionCard({
 
           {isRevealed && (
             <div className="border-t border-[#D6D2C5]/70 pt-2.5 text-xs space-y-1">
-              <div className="font-semibold text-[#185440]">
-                {resultSummary} · Answer: {options[correctIndex]}
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="font-semibold text-[#185440]">
+                  {resultSummary} · Answer: {options[correctIndex]}
+                </div>
+                {onReportQuestion && (
+                  <button
+                    type="button"
+                    disabled={isReported}
+                    onClick={onReportQuestion}
+                    className="shrink-0 text-[11px] text-[#65685F] underline underline-offset-2 hover:text-[#20251F] disabled:no-underline disabled:opacity-60"
+                  >
+                    {isReported ? "Reported" : "Report question"}
+                  </button>
+                )}
               </div>
               <p className="text-[#65685F]">{explanation}</p>
             </div>
