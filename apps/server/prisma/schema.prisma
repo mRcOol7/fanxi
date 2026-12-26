@@ -67,6 +67,7 @@ model AnonymousPlayer {
   categoryRatings        PlayerCategoryRating[]
   ratingHistory          PlayerRatingHistory[]
   teamDailyContributions TeamDailyContribution[]
+  fairPlayEvents         FairPlayEvent[]
 
   @@index([selectedTeamId])
 }
@@ -448,6 +449,21 @@ model SeasonTeamStanding {
   @@unique([seasonId, teamCode])
   @@index([seasonId, finalRank])
   @@index([teamCode, award])
+}
+
+model FairPlayEvent {
+  id        String   @id @default(uuid())
+  playerId  String
+  matchId   String?
+  eventType String
+  severity  String   @default("info")
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@index([playerId, createdAt])
+  @@index([eventType, createdAt])
 }
 
 model MultiplayerDelivery {

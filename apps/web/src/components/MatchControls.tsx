@@ -24,6 +24,7 @@ interface MatchControlsProps {
   onOpenFriendModal: () => void;
   onOpenPracticeSetup: () => void;
   onOpenModal: (topic: InfoModalTopic) => void;
+  turnstileSlot?: React.ReactNode;
 }
 
 export function MatchControls({
@@ -37,6 +38,7 @@ export function MatchControls({
   onOpenFriendModal,
   onOpenPracticeSetup,
   onOpenModal,
+  turnstileSlot,
 }: MatchControlsProps) {
   const [showMoreCategories, setShowMoreCategories] = useState(false);
   const [unavailableHint, setUnavailableHint] = useState<string | null>(null);
@@ -239,6 +241,8 @@ export function MatchControls({
             Play a Friend
           </button>
         </div>
+
+        {turnstileSlot}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
           <div className="flex items-center gap-4 text-xs">

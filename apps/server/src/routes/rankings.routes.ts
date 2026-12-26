@@ -1,6 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { AppError } from "../middleware/error.middleware";
+import { createRateLimiter } from "../middleware/rate-limit.middleware";
 import { getTeamFanLeaderboard } from "../rankings/fan-leaderboard.service";
 import {
   getTeamHeadToHead,
@@ -17,6 +18,16 @@ import { findValidSession } from "../services/session.service";
 import { parseCookies, SESSION_COOKIE_NAME } from "../utils/cookies";
 
 export const rankingsRouter = Router();
+
+const publicLeaderboardLimiter = createRateLimiter({
+  prefix: "rankings:public",
+  maxRequests: 120,
+  windowSeconds: 60,
+  keyMode: "ip",
+  message: "Too many leaderboard requests.",
+});
+
+rankingsRouter.use(publicLeaderboardLimiter);
 
 const periodSchema = z.enum(["season", "week", "all-time"]).default("season");
 

@@ -11,6 +11,11 @@ import {
   type SocketData,
 } from "@fanxi/shared";
 import { env } from "../config/env";
+import { consumeRateLimit } from "../middleware/rate-limit.middleware";
+import {
+  recordEventBurst,
+  recordInvalidSubmission,
+} from "../services/fair-play.service";
 import {
   getQueueStatusForPlayer,
   joinMatchmakingQueue,
@@ -363,6 +368,20 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
 
       try {
+        const rl = await consumeRateLimit({
+          key: `socket:join_queue:p:${socket.data.playerId}`,
+          maxRequests: 10,
+          windowSeconds: 60,
+        });
+        if (!rl.allowed) {
+          void recordEventBurst(socket.data.playerId, "join_queue");
+          socket.emit(SOCKET_EVENTS.MATCHMAKING_ERROR, {
+            code: "RATE_LIMITED",
+            message: `Too many matchmaking attempts. Please try again in ${rl.retryAfterSeconds} seconds.`,
+          });
+          return;
+        }
+
         const joined = await joinMatchmakingQueue(socket.data.playerId, parsed.data);
         socket.data.teamCode = joined.teamCode;
         io.to(`player:${socket.data.playerId}`).emit(SOCKET_EVENTS.QUEUE_JOINED, joined);
@@ -581,6 +600,20 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
 
       try {
+        const rl = await consumeRateLimit({
+          key: `socket:strategy:p:${socket.data.playerId}`,
+          maxRequests: 20,
+          windowSeconds: 10,
+        });
+        if (!rl.allowed) {
+          void recordEventBurst(socket.data.playerId, "select_strategy");
+          socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+            code: "RATE_LIMITED",
+            message: `Too many strategy requests. Please wait ${rl.retryAfterSeconds}s.`,
+          });
+          return;
+        }
+
         const room = await selectBattingStrategy(
           parsed.data.matchId,
           socket.data.playerId,
@@ -588,9 +621,11 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
         );
         emitMatchStateToParticipants(room);
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not lock strategy.";
+        void recordInvalidSubmission(socket.data.playerId, parsed.data.matchId, msg);
         socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
           code: "STRATEGY_FAILED",
-          message: err instanceof Error ? err.message : "Could not lock strategy.",
+          message: msg,
         });
       }
     });
@@ -615,6 +650,20 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
       }
 
       try {
+        const rl = await consumeRateLimit({
+          key: `socket:answer:p:${socket.data.playerId}`,
+          maxRequests: 20,
+          windowSeconds: 10,
+        });
+        if (!rl.allowed) {
+          void recordEventBurst(socket.data.playerId, "submit_answer");
+          socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
+            code: "RATE_LIMITED",
+            message: `Too many answer submissions. Please wait ${rl.retryAfterSeconds}s.`,
+          });
+          return;
+        }
+
         const room = await submitDeliveryAnswer(
           parsed.data.matchId,
           socket.data.playerId,
@@ -623,9 +672,11 @@ export function initializeSocketServer(httpServer: HttpServer): TypedSocketServe
         );
         emitMatchStateToParticipants(room);
       } catch (err) {
+        const msg = err instanceof Error ? err.message : "Could not submit answer.";
+        void recordInvalidSubmission(socket.data.playerId, parsed.data.matchId, msg);
         socket.emit(SOCKET_EVENTS.MATCH_ERROR, {
           code: "ANSWER_FAILED",
-          message: err instanceof Error ? err.message : "Could not submit answer.",
+          message: msg,
         });
       }
     });

@@ -42,6 +42,11 @@ import {
   broadcastFanLeaderboardUpdated,
   broadcastTeamLeaderboardUpdated,
 } from "../sockets";
+import {
+  recordFastCorrectCheck,
+  recordIntentionalForfeitCheck,
+  recordRankedPairingCheck,
+} from "../services/fair-play.service";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
@@ -1154,6 +1159,17 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
         });
       }
     }
+
+    if (room.matchType === "random" && room.rankedEligible) {
+      void recordRankedPairingCheck(
+        room.playerA.playerId,
+        room.playerB.playerId,
+        room.matchId,
+      );
+    }
+    if (forfeitedByPlayerId) {
+      void recordIntentionalForfeitCheck(forfeitedByPlayerId, room.matchId);
+    }
   } catch {
     // Non-fatal persistence guard
   }
@@ -1447,6 +1463,18 @@ export async function submitDeliveryAnswer(
     } else {
       d.answerB = { optionTempId, isCorrect: validation.isCorrect };
     }
+
+    const totalWindowMs = getQuestionDurationMs(room);
+    const remainingMs = room.phaseDeadlineAtMs
+      ? Math.max(0, room.phaseDeadlineAtMs - now)
+      : totalWindowMs;
+    const responseTimeMs = Math.max(0, totalWindowMs - remainingMs);
+    void recordFastCorrectCheck({
+      playerId,
+      matchId,
+      responseTimeMs,
+      isCorrect: validation.isCorrect,
+    });
 
     if (d.answerA !== null && d.answerB !== null) {
       closeDeliveryAndScheduleAnimation(room, now);

@@ -10,6 +10,7 @@ import {
   requireAnonymousSession,
   requireCsrf,
 } from "../middleware/auth.middleware";
+import { createRateLimiter } from "../middleware/rate-limit.middleware";
 import { AppError } from "../middleware/error.middleware";
 import {
   getPlayerAnalytics,
@@ -24,6 +25,14 @@ playerRouter.get("/stats", getPlayerStatsController);
 playerRouter.post("/team", requireCsrf, selectTeamController);
 playerRouter.patch("/preferences", requireCsrf, updatePreferencesController);
 
+const historyAnalyticsLimiter = createRateLimiter({
+  prefix: "player:history",
+  maxRequests: 60,
+  windowSeconds: 60,
+  keyMode: "session",
+  message: "Too many history requests.",
+});
+
 const historyQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),
   limit: z.coerce.number().int().min(1).max(50).default(20),
@@ -34,6 +43,7 @@ const historyQuerySchema = z.object({
 
 playerRouter.get(
   "/history",
+  historyAnalyticsLimiter,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       res.setHeader("Cache-Control", "private, no-store");
@@ -59,6 +69,7 @@ const analyticsQuerySchema = z.object({
 
 playerRouter.get(
   "/analytics",
+  historyAnalyticsLimiter,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       res.setHeader("Cache-Control", "private, no-store");
@@ -79,6 +90,7 @@ playerRouter.get(
 
 playerRouter.get(
   "/history/:matchId",
+  historyAnalyticsLimiter,
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       res.setHeader("Cache-Control", "private, no-store");

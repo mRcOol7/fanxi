@@ -70,12 +70,20 @@ export const INFO_MODAL_CONTENT: Record<
     title: "Fair Play",
     sections: [
       {
-        heading: "Server-Authoritative Scoring",
-        body: "All question timing, answer validation, and run/wicket calculations are verified on the server.",
+        heading: "Human Verification",
+        body: "Ranked matchmaking uses Cloudflare Turnstile human verification before entering the queue. Practice and Play a Friend remain accessible without verification.",
       },
       {
-        heading: "Anti-Cheat & Integrity",
-        body: "Automated scripts, tab-switching exploits, and artificial rating manipulation are filtered from ranked standings.",
+        heading: "No Automated Assistance",
+        body: "Automated scripts, bots, browser extensions, and external answer-lookup tools are prohibited in ranked matches.",
+      },
+      {
+        heading: "Server-Authoritative Validation",
+        body: "All question delivery, deadlines, answer locks, and scoring are controlled by the server. Answer keys are never sent before delivery reveal.",
+      },
+      {
+        heading: "Fair-Play Monitoring",
+        body: "Unusual activity such as repeated invalid submissions, event bursts, repeated identical pairings, or repeated forfeits may be flagged for review. No system is perfect, and players are never automatically banned solely on speed or accuracy.",
       },
     ],
   },
@@ -84,11 +92,11 @@ export const INFO_MODAL_CONTENT: Record<
     sections: [
       {
         heading: "Anonymous by Design",
-        body: "FanXI requires no registration, email address, phone number, or personal profile.",
+        body: "FanXI requires no registration, email address, phone number, or personal profile. You play with an anonymous browser session and public fan number.",
       },
       {
-        heading: "Minimal Session Data",
-        body: "Only ephemeral match session identifiers and aggregate team-level statistics are used to run matches and rankings.",
+        heading: "Minimal Session & Fair-Play Data",
+        body: "Only session identifiers, match scorecards, and server-observed fair-play events are stored. Raw human verification tokens are never persisted.",
       },
     ],
   },
