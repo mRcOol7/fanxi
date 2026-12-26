@@ -175,6 +175,92 @@ export interface TeamFanLeaderboardResponse {
   viewer: TeamFanLeaderboardViewer | null;
 }
 
+export interface TeamRivalSummaryRow {
+  opponentCode: string;
+  opponentShortName: string;
+  opponentFullName: string;
+  opponentLogoPath: string;
+  opponentPrimaryColor: string;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+}
+
+export interface TeamRivalsListResponse {
+  period: TeamLeaderboardPeriodParam;
+  periodType: "SEASON" | "WEEK" | "ALL_TIME";
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number | null;
+  endsAtMs: number | null;
+  serverNowMs: number;
+  team: {
+    code: string;
+    shortName: string;
+    fullName: string;
+    logoPath: string;
+    primaryColor: string;
+  };
+  rivals: TeamRivalSummaryRow[];
+}
+
+export interface HeadToHeadTeamStats {
+  teamCode: string;
+  shortName: string;
+  fullName: string;
+  logoPath: string;
+  primaryColor: string;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+  accuracy: number | null;
+  highestScore: number | null;
+  averageScore: number | null;
+  superOverWins: number;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface HeadToHeadCategoryBreakdown {
+  category: string;
+  matches: number;
+  teamWins: number;
+  opponentWins: number;
+  draws: number;
+}
+
+export interface HeadToHeadEncounter {
+  matchId: string;
+  completedAt: string;
+  category: string;
+  difficultyMode: string;
+  teamScore: string | null;
+  opponentScore: string | null;
+  winnerTeamCode: string | null;
+  isSuperOver: boolean;
+  isForfeit: boolean;
+  headline: string;
+}
+
+export interface TeamHeadToHeadResponse {
+  period: TeamLeaderboardPeriodParam;
+  periodType: "SEASON" | "WEEK" | "ALL_TIME";
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number | null;
+  endsAtMs: number | null;
+  serverNowMs: number;
+  totalEncounters: number;
+  draws: number;
+  team: HeadToHeadTeamStats;
+  opponent: HeadToHeadTeamStats;
+  categoryBreakdown: HeadToHeadCategoryBreakdown[];
+  recentEncounters: HeadToHeadEncounter[];
+}
+
 export interface PublicPlayerStats {
   fanNumber: number;
   fanLabel: string;

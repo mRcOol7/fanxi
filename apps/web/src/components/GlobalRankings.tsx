@@ -575,7 +575,13 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                     )}
                   </div>
 
-                  <div className="mt-3 flex justify-end border-t border-[#D6D2C5]/70 pt-2.5">
+                  <div className="mt-3 flex flex-wrap justify-end gap-2 border-t border-[#D6D2C5]/70 pt-2.5">
+                    <Link
+                      href={`/teams/${teamId}/rivals`}
+                      className="inline-flex items-center border border-[#D6D2C5] bg-[#F5F2E9] px-3 py-1 text-[11px] font-medium text-[#20251F] hover:border-[#185440]"
+                    >
+                      Head to Head
+                    </Link>
                     <Link
                       href={`/teams/${teamId}/fans`}
                       className="inline-flex items-center border border-[#185440] bg-[#F5F2E9] px-3 py-1 text-[11px] font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
