@@ -65,6 +65,7 @@ export default function HomePage() {
   const [friendModalOpen, setFriendModalOpen] = useState(false);
   const [creatingFriendRoom, setCreatingFriendRoom] = useState(false);
   const [friendError, setFriendError] = useState<string | null>(null);
+  const [isStartingMatchmaking, setIsStartingMatchmaking] = useState(false);
 
   const router = useRouter();
   const channelRef = useRef<BroadcastChannel | null>(null);
@@ -126,6 +127,7 @@ export default function HomePage() {
     }
 
     sessionPromiseRef.current = bootstrapSession();
+    router.prefetch("/play");
     void fetchPracticeAvailability().then((list) => {
       if (active) setAvailability(list);
     }).catch(() => {});
@@ -284,11 +286,14 @@ export default function HomePage() {
               onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
               availability={availability}
               canPlay={Boolean(selectedTeamId)}
+              isStartingMatchmaking={isStartingMatchmaking}
               onPlayStranger={() => {
+                if (isStartingMatchmaking) return;
                 if (!selectedTeamId) {
                   setTeamError("Please select your IPL team before searching.");
                   return;
                 }
+                setIsStartingMatchmaking(true);
                 const params = new URLSearchParams({
                   category: selectedCategory,
                   difficulty: selectedDifficulty,

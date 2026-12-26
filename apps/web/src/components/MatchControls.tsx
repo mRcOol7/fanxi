@@ -20,6 +20,7 @@ interface MatchControlsProps {
   onSelectDifficulty: (difficulty: DifficultyLevel) => void;
   availability?: PracticeCategoryAvailability[];
   canPlay: boolean;
+  isStartingMatchmaking?: boolean;
   onPlayStranger: () => void;
   onOpenFriendModal: () => void;
   onOpenPracticeSetup: () => void;
@@ -33,6 +34,7 @@ export function MatchControls({
   onSelectDifficulty,
   availability = [],
   canPlay,
+  isStartingMatchmaking = false,
   onPlayStranger,
   onOpenFriendModal,
   onOpenPracticeSetup,
@@ -214,7 +216,7 @@ export function MatchControls({
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <button
             type="button"
-            disabled={!isCategoryReady(selectedCategory)}
+            disabled={!isCategoryReady(selectedCategory) || isStartingMatchmaking}
             onClick={onPlayStranger}
             title={
               !isCategoryReady(selectedCategory)
@@ -223,12 +225,12 @@ export function MatchControls({
             }
             className={cn(
               "min-h-[42px] px-4 py-2 text-center text-sm font-medium text-[#FCFAF4] transition-opacity",
-              isCategoryReady(selectedCategory)
+              isCategoryReady(selectedCategory) && !isStartingMatchmaking
                 ? "bg-[#185440] hover:opacity-95"
-                : "bg-[#185440]/50 cursor-not-allowed",
+                : "bg-[#185440]/60 cursor-not-allowed",
             )}
           >
-            Play a Stranger
+            {isStartingMatchmaking ? "Opening matchmaking..." : "Play a Stranger"}
           </button>
 
           <button
