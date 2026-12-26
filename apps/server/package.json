@@ -13,7 +13,8 @@
     "questions:seed": "tsx src/questions/cli.ts seed",
     "questions:import": "tsx src/questions/cli.ts import",
     "questions:stats": "tsx src/questions/cli.ts stats",
-    "questions:reports": "tsx src/questions/cli.ts reports"
+    "questions:reports": "tsx src/questions/cli.ts reports",
+    "questions:expand": "tsx src/questions/cli.ts expand"
   },
   "dependencies": {
     "@fanxi/shared": "workspace:*",

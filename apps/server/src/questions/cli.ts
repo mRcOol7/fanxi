@@ -8,6 +8,7 @@ import { importFromOpenTdb } from "./opentdb.importer";
 import { generateReasoningBatch } from "./reasoning.generator";
 import { getQuestionBankStats } from "./stats";
 import { recordImportBatch, saveQuestionCandidate } from "./store";
+import { runBulkExpansion } from "./expand";
 
 async function runSeed(): Promise<void> {
   const { categoriesByName, sourcesByKey } = await ensureCategoriesAndSources();
@@ -181,9 +182,21 @@ async function main(): Promise<void> {
       await runStats();
     } else if (command === "reports") {
       await runReports(rest);
+    } else if (command === "expand") {
+      const onlyArg = rest.find((a) => a.startsWith("--only="));
+      const stages = onlyArg
+        ? new Set(
+            onlyArg
+              .slice("--only=".length)
+              .split(/[\s,]+/)
+              .map((s) => s.trim())
+              .filter(Boolean),
+          )
+        : undefined;
+      await runBulkExpansion(stages);
     } else {
       throw new Error(
-        `Unknown command: ${command}. Use seed | import | stats | reports`,
+        `Unknown command: ${command}. Use seed | import | stats | reports | expand`,
       );
     }
   } finally {
