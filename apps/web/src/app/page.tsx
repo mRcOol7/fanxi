@@ -21,7 +21,6 @@ import { YourStatsSection } from "@/components/YourStatsSection";
 import type {
   DifficultyLevel,
   InfoModalTopic,
-  LanguageCode,
   QuizCategory,
 } from "@/config/game";
 import type { IplTeam, TeamId } from "@/config/teams";
@@ -41,7 +40,6 @@ import {
   fetchTurnstileStatus,
   type TurnstileStatusResponse,
 } from "@/services/security.service";
-import { soundManager } from "@/services/sound.service";
 
 type SyncMessage = {
   type: "SESSION_SYNC";
@@ -59,8 +57,6 @@ export default function HomePage() {
   const [selectedTeamId, setSelectedTeamId] = useState<TeamId | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<QuizCategory>("Mixed");
   const [selectedDifficulty, setSelectedDifficulty] = useState<DifficultyLevel>("Standard");
-  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
-  const [language, setLanguage] = useState<LanguageCode>("en");
   const [tutorialCompleted, setTutorialCompleted] = useState<boolean>(false);
 
   const [isSavingTeam, setIsSavingTeam] = useState(false);
@@ -90,9 +86,6 @@ export default function HomePage() {
     setSelectedTeamId((nextStats.selectedTeamCode as TeamId | null) ?? null);
     setSelectedCategory(nextPrefs.category as QuizCategory);
     setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
-    setSoundEnabled(nextPrefs.soundEnabled);
-    soundManager.setEnabled(nextPrefs.soundEnabled);
-    setLanguage(nextPrefs.language as LanguageCode);
     setTutorialCompleted(nextPrefs.tutorialCompleted);
   };
 
@@ -154,8 +147,8 @@ export default function HomePage() {
   const currentPreferencesSnapshot = (): PublicPlayerPreferences => ({
     category: selectedCategory,
     difficulty: selectedDifficulty,
-    soundEnabled,
-    language,
+    soundEnabled: false,
+    language: "en",
     tutorialCompleted,
   });
 
@@ -192,9 +185,6 @@ export default function HomePage() {
       const nextPrefs = result.preferences;
       setSelectedCategory(nextPrefs.category as QuizCategory);
       setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
-      setSoundEnabled(nextPrefs.soundEnabled);
-      soundManager.setEnabled(nextPrefs.soundEnabled);
-      setLanguage(nextPrefs.language as LanguageCode);
 
       let nextStats = stats;
       if (patch.category !== undefined) {
@@ -217,118 +207,118 @@ export default function HomePage() {
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] sm:px-[4%] xl:px-[5%]">
         <Header
           socketStatus={socketStatus}
           onlinePlayers={onlinePlayers}
-          soundEnabled={soundEnabled}
-          onToggleSound={() => void handleUpdatePreferences({ soundEnabled: !soundEnabled })}
-          language={language}
-          onChangeLanguage={(lang) => void handleUpdatePreferences({ language: lang })}
           onOpenModal={setModalTopic}
         />
 
-        <main>
-          {/* Main Heading */}
-          <section className="border-b border-[#D6D2C5] py-4 sm:py-6">
-            <h1 className="font-editorial text-2xl font-semibold leading-tight tracking-tight text-[#20251F] sm:text-3xl">
-              Which IPL team has the smartest fans?
-            </h1>
-            <p className="mt-1.5 text-sm text-[#65685F] sm:text-base">
-              Pick your team. Face a rival fan. Play cricket with your knowledge.
-            </p>
-          </section>
+        <main className="py-4 sm:py-5 lg:grid lg:grid-cols-[minmax(0,65fr)_minmax(0,35fr)] lg:items-start lg:gap-8 xl:gap-10">
+          {/* Left 65%: Gameplay Setup */}
+          <div className="min-w-0">
+            <section className="border-b border-[#D6D2C5] pb-3.5">
+              <h1 className="font-editorial text-2xl font-semibold leading-tight tracking-tight text-[#20251F] sm:text-3xl">
+                Which IPL team has the smartest fans?
+              </h1>
+              <p className="mt-1 text-sm text-[#65685F]">
+                Pick your team. Face a rival fan. Play cricket with your knowledge.
+              </p>
+            </section>
 
-          <TeamSelector
-            selectedTeamId={selectedTeamId}
-            onSelectTeam={(team) => void handleSelectTeam(team)}
-            isSaving={isSavingTeam}
-            isLocked={Boolean(stats?.teamLockedForSeason)}
-            errorMessage={teamError}
-          />
+            <TeamSelector
+              selectedTeamId={selectedTeamId}
+              onSelectTeam={(team) => void handleSelectTeam(team)}
+              isSaving={isSavingTeam}
+              isLocked={Boolean(stats?.teamLockedForSeason)}
+              errorMessage={teamError}
+            />
 
-          {prefError && (
-            <p role="alert" className="pt-2 text-xs font-medium text-[#AB422B]">
-              {prefError}
-            </p>
-          )}
+            {prefError && (
+              <p role="alert" className="pt-2 text-xs font-medium text-[#AB422B]">
+                {prefError}
+              </p>
+            )}
 
-          <MatchControls
-            selectedCategory={selectedCategory}
-            onSelectCategory={(cat) => void handleUpdatePreferences({ category: cat })}
-            selectedDifficulty={selectedDifficulty}
-            onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
-            availability={availability}
-            canPlay={Boolean(selectedTeamId)}
-            onPlayStranger={() => {
-              if (!selectedTeamId) {
-                setTeamError("Please select your IPL team before searching.");
-                return;
+            <MatchControls
+              selectedCategory={selectedCategory}
+              onSelectCategory={(cat) => void handleUpdatePreferences({ category: cat })}
+              selectedDifficulty={selectedDifficulty}
+              onSelectDifficulty={(diff) => void handleUpdatePreferences({ difficulty: diff })}
+              availability={availability}
+              canPlay={Boolean(selectedTeamId)}
+              onPlayStranger={() => {
+                if (!selectedTeamId) {
+                  setTeamError("Please select your IPL team before searching.");
+                  return;
+                }
+                if (turnstileStatus && !turnstileStatus.available) {
+                  setTeamError(
+                    "Human verification is temporarily unavailable. Practice and Play a Friend remain open.",
+                  );
+                  return;
+                }
+                const isVerified =
+                  turnstileStatus &&
+                  (!turnstileStatus.enabled ||
+                    (turnstileStatus.verified &&
+                      (!turnstileStatus.expiresAtMs ||
+                        Date.now() < turnstileStatus.expiresAtMs)));
+
+                if (!isVerified && csrfToken) {
+                  setShowTurnstile(true);
+                  return;
+                }
+
+                const params = new URLSearchParams({
+                  category: selectedCategory,
+                  difficulty: selectedDifficulty,
+                });
+                router.push(`/play?${params.toString()}`);
+              }}
+              turnstileSlot={
+                showTurnstile && csrfToken ? (
+                  <TurnstileGate
+                    csrfToken={csrfToken}
+                    onCancel={() => setShowTurnstile(false)}
+                    onVerified={(expiresAtMs) => {
+                      setTurnstileStatus({
+                        enabled: true,
+                        verified: true,
+                        expiresAtMs,
+                        available: true,
+                      });
+                      setShowTurnstile(false);
+                      const params = new URLSearchParams({
+                        category: selectedCategory,
+                        difficulty: selectedDifficulty,
+                      });
+                      router.push(`/play?${params.toString()}`);
+                    }}
+                  />
+                ) : undefined
               }
-              if (turnstileStatus && !turnstileStatus.available) {
-                setTeamError(
-                  "Human verification is temporarily unavailable. Practice and Play a Friend remain open.",
-                );
-                return;
-              }
-              const isVerified =
-                turnstileStatus &&
-                (!turnstileStatus.enabled ||
-                  (turnstileStatus.verified &&
-                    (!turnstileStatus.expiresAtMs ||
-                      Date.now() < turnstileStatus.expiresAtMs)));
+              onOpenFriendModal={() => {
+                setFriendError(null);
+                setFriendModalOpen(true);
+              }}
+              onOpenPracticeSetup={() => {
+                if (!selectedTeamId) {
+                  setTeamError("Please select your IPL team before starting practice.");
+                  return;
+                }
+                setPracticeError(null);
+                setPracticeSetupOpen(true);
+              }}
+              onOpenModal={setModalTopic}
+            />
+          </div>
 
-              if (!isVerified && csrfToken) {
-                setShowTurnstile(true);
-                return;
-              }
-
-              const params = new URLSearchParams({
-                category: selectedCategory,
-                difficulty: selectedDifficulty,
-              });
-              router.push(`/play?${params.toString()}`);
-            }}
-            turnstileSlot={
-              showTurnstile && csrfToken ? (
-                <TurnstileGate
-                  csrfToken={csrfToken}
-                  onCancel={() => setShowTurnstile(false)}
-                  onVerified={(expiresAtMs) => {
-                    setTurnstileStatus({
-                      enabled: true,
-                      verified: true,
-                      expiresAtMs,
-                      available: true,
-                    });
-                    setShowTurnstile(false);
-                    const params = new URLSearchParams({
-                      category: selectedCategory,
-                      difficulty: selectedDifficulty,
-                    });
-                    router.push(`/play?${params.toString()}`);
-                  }}
-                />
-              ) : undefined
-            }
-            onOpenFriendModal={() => {
-              setFriendError(null);
-              setFriendModalOpen(true);
-            }}
-            onOpenPracticeSetup={() => {
-              if (!selectedTeamId) {
-                setTeamError("Please select your IPL team before starting practice.");
-                return;
-              }
-              setPracticeError(null);
-              setPracticeSetupOpen(true);
-            }}
-            onOpenModal={setModalTopic}
-          />
-
-          <YourStatsSection stats={stats} />
-
-          <GlobalRankings selectedTeamId={selectedTeamId} />
+          {/* Right 35%: Stats & Leaderboard Sidebar */}
+          <aside className="min-w-0 lg:border-l lg:border-[#D6D2C5] lg:pl-8">
+            <YourStatsSection stats={stats} />
+            <GlobalRankings selectedTeamId={selectedTeamId} />
+          </aside>
         </main>
 
         <Footer onOpenModal={setModalTopic} />

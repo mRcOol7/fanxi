@@ -2088,9 +2088,6 @@ export function toPublicMatchState(
                     you: viewerIsA
                       ? room.finalResult.ratingChanges.A
                       : room.finalResult.ratingChanges.B,
-                    opponent: viewerIsA
-                      ? room.finalResult.ratingChanges.B
-                      : room.finalResult.ratingChanges.A,
                   }
                 : null,
               teamContribution: room.finalResult.teamContribution

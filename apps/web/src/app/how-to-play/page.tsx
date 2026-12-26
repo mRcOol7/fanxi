@@ -96,7 +96,7 @@ export default function HowToPlayPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 sm:px-6">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] sm:px-[4%] xl:px-[5%]">
         <header className="border-b border-[#D6D2C5] py-3">
           <div className="flex items-center justify-between gap-3">
             <Link

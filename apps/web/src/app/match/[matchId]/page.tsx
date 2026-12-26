@@ -512,7 +512,7 @@ export default function MultiplayerMatchPage({
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-3">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] py-4 sm:px-[4%] sm:py-5 xl:px-[5%] space-y-3">
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
           {isActiveMatchPhase ? (
             <button
@@ -543,18 +543,6 @@ export default function MultiplayerMatchPage({
                 Leave Match
               </button>
             )}
-            <button
-              type="button"
-              onClick={handleToggleSound}
-              aria-label={soundEnabled ? "Mute sound" : "Unmute sound"}
-              className="text-[#65685F] hover:text-[#20251F]"
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-4 w-4" />
-              ) : (
-                <VolumeX className="h-4 w-4" />
-              )}
-            </button>
             <span className="text-[#65685F] tabular-nums">
               {presence ? `${presence.onlinePlayers} online` : "Connected"}
             </span>

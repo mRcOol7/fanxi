@@ -898,7 +898,6 @@ export interface MultiplayerMatchStatePayload {
     loserRatingMultiplier: number;
     ratingChanges: {
       you: PlayerMatchRatingChange | null;
-      opponent: PlayerMatchRatingChange | null;
     } | null;
     teamContribution: TeamMatchContribution | null;
     teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];

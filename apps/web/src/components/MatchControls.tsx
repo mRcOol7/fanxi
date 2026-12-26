@@ -245,31 +245,18 @@ export function MatchControls({
         {turnstileSlot}
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
-          <div className="flex items-center gap-4 text-xs">
-            <button
-              type="button"
-              onClick={onOpenPracticeSetup}
-              className={cn(
-                "font-semibold underline decoration-[#185440] underline-offset-4",
-                canPlay
-                  ? "text-[#185440] hover:opacity-80"
-                  : "text-[#65685F] hover:text-[#20251F]",
-              )}
-            >
-              Practice (Unranked)
-            </button>
-            <button
-              type="button"
-              onClick={() => onOpenModal("how-to-play")}
-              className="font-medium text-[#20251F] underline decoration-[#D6D2C5] underline-offset-4 hover:text-[#185440] hover:decoration-[#185440]"
-            >
-              How to Play
-            </button>
-          </div>
-
-          <p className="text-[11px] text-[#65685F]">
-            Matchmaking &amp; Practice active. Friend rooms coming soon.
-          </p>
+          <button
+            type="button"
+            onClick={onOpenPracticeSetup}
+            className={cn(
+              "text-xs font-semibold underline decoration-[#185440] underline-offset-4",
+              canPlay
+                ? "text-[#185440] hover:opacity-80"
+                : "text-[#65685F] hover:text-[#20251F]",
+            )}
+          >
+            Practice (Unranked)
+          </button>
         </div>
       </div>
     </section>

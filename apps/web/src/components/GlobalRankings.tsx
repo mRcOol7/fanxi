@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { ChevronDown, ChevronUp, RefreshCw } from "lucide-react";
+import { ChevronDown, ChevronUp, RefreshCw, Search, X } from "lucide-react";
 import {
   SOCKET_EVENTS,
   type TeamLeaderboardPeriodParam,
@@ -39,6 +39,8 @@ function formatCountdown(remainingMs: number): string {
 
 export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
   const [period, setPeriod] = useState<RankingPeriod>("Season");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "qualified" | "provisional">("all");
   const [showRatingsInfo, setShowRatingsInfo] = useState(false);
   const [expandedTeamId, setExpandedTeamId] = useState<TeamId | null>(null);
   const [data, setData] = useState<TeamLeaderboardResponse | null>(null);
@@ -182,7 +184,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
       fullName: t.fullName,
       logoPath: t.logoPath,
       primaryColor: "#185440",
-      status: "unranked",
+      status: "unranked" as const,
       adjustedRating: 1500,
       roundedRating: 1500,
       matchesPlayed: 0,
@@ -198,6 +200,20 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
       recentOutcomes: [],
     }));
   }, [data, periodParam]);
+
+  const filteredTeams = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return displayTeams.filter((row) => {
+      if (statusFilter === "qualified" && row.status !== "qualified") return false;
+      if (statusFilter === "provisional" && row.status !== "provisional") return false;
+      if (!q) return true;
+      return (
+        row.fullName.toLowerCase().includes(q) ||
+        row.shortName.toLowerCase().includes(q) ||
+        row.teamCode.toLowerCase().includes(q)
+      );
+    });
+  }, [displayTeams, searchQuery, statusFilter]);
 
   const periodSubtitle = useMemo(() => {
     if (!data || data.period !== periodParam) {
@@ -358,9 +374,78 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
         </div>
       )}
 
+      {/* Leaderboard Search & Filter */}
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <div className="relative min-w-[160px] flex-1">
+          <Search
+            className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[#65685F]"
+            aria-hidden="true"
+          />
+          <input
+            type="text"
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder="Search team..."
+            aria-label="Search teams in leaderboard"
+            className="w-full border border-[#D6D2C5] bg-[#FCFAF4] py-1.5 pl-8 pr-7 text-xs text-[#20251F] placeholder:text-[#65685F] focus:border-[#185440] focus:outline-none"
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              onClick={() => setSearchQuery("")}
+              aria-label="Clear team search"
+              className="absolute right-2 top-1/2 -translate-y-1/2 text-[#65685F] hover:text-[#20251F]"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+
+        <div className="inline-flex border border-[#D6D2C5] bg-[#FCFAF4] text-[11px]">
+          {(
+            [
+              { id: "all", label: "All" },
+              { id: "qualified", label: "Qualified" },
+              { id: "provisional", label: "Provisional" },
+            ] as const
+          ).map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => setStatusFilter(f.id)}
+              className={cn(
+                "px-2 py-1 font-medium transition-colors",
+                statusFilter === f.id
+                  ? "bg-[#185440] text-[#FCFAF4]"
+                  : "text-[#65685F] hover:text-[#20251F]",
+              )}
+            >
+              {f.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
       {/* Flat Scorecard List */}
       <div className="mt-1 divide-y divide-[#D6D2C5] border-b border-[#D6D2C5]">
-        {displayTeams.map((row) => {
+        {filteredTeams.length === 0 ? (
+          <div className="py-6 text-center text-xs text-[#65685F] space-y-2">
+            <p>
+              No teams match{searchQuery.trim() ? ` "${searchQuery.trim()}"` : " this filter"}.
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                setSearchQuery("");
+                setStatusFilter("all");
+              }}
+              className="border border-[#D6D2C5] bg-[#FCFAF4] px-3 py-1 text-xs font-medium text-[#20251F] hover:border-[#185440]"
+            >
+              Reset filters
+            </button>
+          </div>
+        ) : (
+          filteredTeams.map((row) => {
           const teamId = row.teamCode as TeamId;
           const teamMeta =
             IPL_TEAMS.find((t) => t.id === teamId) ?? IPL_TEAMS[0]!;
@@ -601,7 +686,8 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
               )}
             </div>
           );
-        })}
+        })
+        )}
       </div>
     </section>
   );

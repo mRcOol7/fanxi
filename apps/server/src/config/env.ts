@@ -13,6 +13,7 @@ const envSchema = z.object({
     .string()
     .min(1)
     .default("postgresql://fanxi:fanxi_dev_password@localhost:5432/fanxi?schema=public"),
+  DATABASE_URL_UNPOOLED: z.string().optional(),
   DIRECT_DATABASE_URL: z.string().optional(),
   REDIS_URL: z.string().min(1).default("redis://localhost:6379"),
   SESSION_SECRET: z

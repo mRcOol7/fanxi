@@ -304,7 +304,7 @@ function PlayMatchmakingContent() {
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-4">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] py-4 sm:px-[4%] sm:py-6 xl:px-[5%] space-y-5">
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
           <Link
             href="/"
@@ -355,16 +355,19 @@ function PlayMatchmakingContent() {
         {!error && matchFound && (
           <section
             aria-label="Match Found"
-            className="border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-5 text-center"
+            className="mx-auto max-w-[780px] border border-[#D6D2C5] bg-[#FCFAF4] p-5 sm:p-6 space-y-5 text-center"
           >
             <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider">
-              <span className="text-[#185440]">Opponent Found</span>
+              <span className="inline-flex items-center gap-2 text-[#185440]">
+                <span className="h-2 w-2 rounded-full bg-[#185440]" />
+                Opponent Found
+              </span>
               <span className="text-[#65685F]">
                 {matchFound.category} · {matchFound.difficultyMode}
               </span>
             </div>
 
-            <div className="flex items-center justify-center gap-6 sm:gap-10 py-2">
+            <div className="flex items-center justify-center gap-6 sm:gap-12 py-2">
               {(() => {
                 const youTeam =
                   IPL_TEAMS.find((t) => t.id === (matchFound.you.teamCode as TeamId)) ??
@@ -396,7 +399,7 @@ function PlayMatchmakingContent() {
                         {oppTeam.shortName}
                       </span>
                       <span className="text-[10px] font-semibold uppercase tracking-wider text-[#65685F]">
-                        Opponent · {matchFound.opponent.rating}
+                        Opponent · {oppTeam.fullName}
                       </span>
                     </div>
                   </>
@@ -413,36 +416,54 @@ function PlayMatchmakingContent() {
         {!error && !matchFound && (
           <section
             aria-label="Matchmaking Queue"
-            className="border border-[#D6D2C5] bg-[#FCFAF4] p-5 space-y-5 text-center"
+            className="mx-auto max-w-[780px] border border-[#D6D2C5] bg-[#FCFAF4] p-5 sm:p-6 space-y-5"
           >
-            <div className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
-              <span className="text-[#185440]">
-                {queueInfo ? "Searching for a rival fan" : "Joining queue"}
-              </span>
-              <span className="tabular-nums">
-                {queueInfo ? `${queueStatus.elapsedSeconds}s` : "—"}
+            <div className="flex items-center justify-between gap-3 border-b border-[#D6D2C5]/70 pb-3">
+              <div className="flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-[#185440]">
+                <span className="h-2 w-2 rounded-full bg-[#185440] animate-pulse" />
+                <span>
+                  {queueInfo ? "Searching for a rival fan" : "Joining matchmaking queue"}
+                </span>
+              </div>
+              <span className="text-xs font-semibold text-[#20251F] tabular-nums">
+                {queueInfo ? `${queueStatus.elapsedSeconds}s elapsed` : "—"}
               </span>
             </div>
 
-            {userTeam && (
-              <div className="flex flex-col items-center gap-2 py-2">
-                <TeamLogo team={userTeam} size="lg" fallbackMode="monogram" />
-                <div className="font-editorial text-xl font-semibold text-[#20251F]">
-                  {userTeam.fullName}
+            {/* Subtle cricket pitch crease pulse */}
+            <div className="h-1 w-full overflow-hidden bg-[#EAE5D7]">
+              <div className="h-full w-1/3 bg-[#185440] animate-pulse" />
+            </div>
+
+            <div className="flex flex-col items-center gap-4 sm:flex-row sm:items-center sm:justify-between">
+              {userTeam && (
+                <div className="flex items-center gap-3.5 text-left">
+                  <TeamLogo team={userTeam} size="lg" fallbackMode="monogram" />
+                  <div>
+                    <div className="font-editorial text-xl font-semibold text-[#20251F]">
+                      {userTeam.fullName}
+                    </div>
+                    <div className="mt-0.5 text-xs text-[#65685F]">
+                      {category} · {difficultyMode} · Rating window{" "}
+                      <strong className="text-[#20251F]">
+                        {queueStatus.ratingWindowLabel}
+                      </strong>
+                    </div>
+                  </div>
                 </div>
-                <div className="text-xs text-[#65685F]">
-                  {category} · {difficultyMode} · Rating window{" "}
-                  <strong className="text-[#20251F]">
-                    {queueStatus.ratingWindowLabel}
-                  </strong>
+              )}
+
+              <div className="text-center sm:text-right text-xs text-[#65685F] tabular-nums space-y-0.5">
+                <div>
+                  {loading
+                    ? "Connecting to queue..."
+                    : `${presence?.onlinePlayers ?? 1} online · ${presence?.searchingPlayers ?? 1} searching`}
+                </div>
+                <div>
+                  Your rating:{" "}
+                  <strong className="text-[#20251F]">{queueInfo?.rating ?? 1200}</strong>
                 </div>
               </div>
-            )}
-
-            <div className="text-xs text-[#65685F] tabular-nums">
-              {loading
-                ? "Joining queue..."
-                : `${presence?.onlinePlayers ?? 1} online · ${presence?.searchingPlayers ?? 1} searching · Your rating ${queueInfo?.rating ?? 1200}`}
             </div>
 
             {queueStatus.showFallbackOptions && !fallbackDismissed && (
@@ -498,7 +519,7 @@ export default function PlayMatchmakingPage() {
   return (
     <Suspense
       fallback={
-        <main className="mx-auto flex min-h-screen max-w-[720px] items-center justify-center bg-[#F5F2E9] px-4 text-sm text-[#65685F]">
+        <main className="mx-auto flex min-h-screen w-full max-w-[1440px] items-center justify-center bg-[#F5F2E9] px-[3%] text-sm text-[#65685F]">
           Connecting to matchmaking...
         </main>
       }

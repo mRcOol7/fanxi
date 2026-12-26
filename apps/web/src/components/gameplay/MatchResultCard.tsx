@@ -25,7 +25,6 @@ interface MatchResultCardProps {
   isRematch?: boolean;
   ratingChanges?: {
     you: PlayerMatchRatingChange | null;
-    opponent: PlayerMatchRatingChange | null;
   } | null;
   teamContribution?: TeamMatchContribution | null;
   youTeamCode?: string;
@@ -191,21 +190,15 @@ export function MatchResultCard({
         )}
 
         {/* Ranked Elo Rating Update or Unranked Note */}
-        {ratingChanges?.you && ratingChanges?.opponent ? (
+        {ratingChanges?.you ? (
           <div className="border-t border-[#D6D2C5]/70 pt-3">
             <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
-              Ranked Rating Update
+              Your Ranked Rating Update
             </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-              <RatingDeltaPanel
-                label={`You${youTeamCode ? ` (${youTeamCode.toUpperCase()})` : ""}`}
-                change={ratingChanges.you}
-              />
-              <RatingDeltaPanel
-                label={`Opponent${opponentTeamCode ? ` (${opponentTeamCode.toUpperCase()})` : ""}`}
-                change={ratingChanges.opponent}
-              />
-            </div>
+            <RatingDeltaPanel
+              label={`You${youTeamCode ? ` (${youTeamCode.toUpperCase()})` : ""}`}
+              change={ratingChanges.you}
+            />
             {teamContribution && (
               <div className="mt-2.5 border border-[#D6D2C5] bg-[#F5F2E9]/50 px-3 py-2 text-left text-xs tabular-nums">
                 <div className="text-[10px] font-semibold uppercase tracking-wider text-[#65685F]">
@@ -490,14 +483,6 @@ function ScorecardTable({
     { label: "Dot Balls (Bowling)", valA: a.dotBalls, valB: b.dotBalls },
     { label: "Strike Rate", valA: a.strikeRate, valB: b.strikeRate },
     { label: "Bowling Economy", valA: a.bowlingEconomy, valB: b.bowlingEconomy },
-    { label: "Correct / Wrong", valA: `${a.correctAnswers} / ${a.incorrectAnswers}`, valB: `${b.correctAnswers} / ${b.incorrectAnswers}` },
-    { label: "Timeouts", valA: a.timeouts, valB: b.timeouts },
-    { label: "Knowledge Accuracy", valA: a.accuracy, valB: b.accuracy },
-    {
-      label: "Def / Bal / Agg",
-      valA: `${a.strategies.defensive} / ${a.strategies.balanced} / ${a.strategies.aggressive}`,
-      valB: `${b.strategies.defensive} / ${b.strategies.balanced} / ${b.strategies.aggressive}`,
-    },
   ];
 
   return (
@@ -511,7 +496,7 @@ function ScorecardTable({
             <tr className="border-b border-[#D6D2C5] bg-[#F5F2E9] text-[#65685F]">
               <th className="px-3 py-2 text-left font-semibold">Metric</th>
               <th className="px-3 py-2 text-right font-semibold">
-                {sameTeam ? `${teamA.shortName} (You)` : teamA.shortName}
+                {sameTeam ? `${teamA.shortName} (You)` : `${teamA.shortName} (You)`}
               </th>
               <th className="px-3 py-2 text-right font-semibold">
                 {sameTeam ? `${teamB.shortName} (Opp)` : teamB.shortName}
@@ -528,6 +513,33 @@ function ScorecardTable({
             ))}
           </tbody>
         </table>
+      </div>
+      <div className="border-t border-[#D6D2C5] bg-[#F5F2E9]/50 px-3 py-2.5 text-xs tabular-nums">
+        <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#65685F]">
+          Your Performance Breakdown
+        </div>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-1 sm:grid-cols-4">
+          <div>
+            <span className="text-[#65685F]">Correct / Wrong: </span>
+            <strong className="text-[#20251F]">
+              {a.correctAnswers} / {a.incorrectAnswers}
+            </strong>
+          </div>
+          <div>
+            <span className="text-[#65685F]">Timeouts: </span>
+            <strong className="text-[#20251F]">{a.timeouts}</strong>
+          </div>
+          <div>
+            <span className="text-[#65685F]">Accuracy: </span>
+            <strong className="text-[#20251F]">{a.accuracy}</strong>
+          </div>
+          <div>
+            <span className="text-[#65685F]">Def / Bal / Agg: </span>
+            <strong className="text-[#20251F]">
+              {a.strategies.defensive} / {a.strategies.balanced} / {a.strategies.aggressive}
+            </strong>
+          </div>
+        </div>
       </div>
     </section>
   );

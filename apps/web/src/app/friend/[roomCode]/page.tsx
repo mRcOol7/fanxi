@@ -246,7 +246,7 @@ export default function FriendRoomPage({
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-4 py-4 sm:px-6 sm:py-6 space-y-4">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] py-4 sm:px-[4%] sm:py-6 xl:px-[5%] space-y-4">
         <header className="flex items-center justify-between border-b border-[#D6D2C5] pb-3 text-xs">
           <Link
             href="/"

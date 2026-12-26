@@ -499,7 +499,7 @@ export default function PracticeMatchPage() {
 
   return (
     <div className="min-h-screen bg-[#F5F2E9] text-[#20251F]">
-      <div className="mx-auto max-w-[720px] px-3 py-2.5 sm:px-6 sm:py-4 space-y-2.5 sm:space-y-3">
+      <div className="mx-auto w-full max-w-[1440px] px-[3%] py-3 sm:px-[4%] sm:py-4 xl:px-[5%] space-y-2.5 sm:space-y-3">
         <header className="flex flex-wrap items-center justify-between gap-2 border-b border-[#D6D2C5] pb-2 text-xs">
           <div className="flex items-center gap-2.5">
             <button
@@ -520,18 +520,6 @@ export default function PracticeMatchPage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => void handleToggleSound()}
-              aria-label={soundEnabled ? "Mute sounds" : "Enable sounds"}
-              className="inline-flex items-center gap-1 border border-[#D6D2C5] bg-[#FCFAF4] px-2 py-1 text-xs text-[#20251F]"
-            >
-              {soundEnabled ? (
-                <Volume2 className="h-3.5 w-3.5 text-[#185440]" />
-              ) : (
-                <VolumeX className="h-3.5 w-3.5 text-[#65685F]" />
-              )}
-            </button>
             <button
               type="button"
               onClick={handleToggleVibration}
