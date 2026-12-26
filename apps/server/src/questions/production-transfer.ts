@@ -1,11 +1,12 @@
+import { randomUUID } from "crypto";
 import fs from "fs";
 import path from "path";
 import type { QuestionDifficulty, QuestionSourceType } from "@prisma/client";
 import { prisma } from "../config/database";
 import { ensureTeamsSeeded } from "../services/team.service";
-import { ensureCategoriesAndSources } from "./categories";
-import { recordImportBatch, saveQuestionCandidate } from "./store";
-import type { QuestionCandidate } from "./text";
+import { ensureCategoriesAndSources, QUESTION_SOURCES } from "./categories";
+import { recordImportBatch } from "./store";
+import { validateQuestionCandidate, type QuestionCandidate } from "./text";
 
 export const DEFAULT_PRODUCTION_EXPORT_PATH = path.resolve(
   __dirname,
@@ -138,57 +139,169 @@ export async function importProductionQuestions(
     fs.readFileSync(inputPath, "utf8"),
   ) as ProductionQuestionsExportFile;
 
+  const existing = await prisma.question.findMany({
+    select: { duplicateHash: true, textHash: true },
+  });
+  const existingDupHashes = new Set(existing.map((q) => q.duplicateHash));
+  const existingTextHashes = new Set(existing.map((q) => q.textHash));
+
+  const CANONICAL_KEYS = ["A", "B", "C", "D"] as const;
+  const BATCH_SIZE = 150;
+
   let imported = 0;
   let duplicate = 0;
   let rejected = 0;
 
-  for (const item of parsed.questions ?? []) {
-    const res = await saveQuestionCandidate(
-      {
-        text: item.text,
-        category: item.category,
-        difficulty: item.difficulty,
-        language: item.language,
-        options: item.options,
-        correctAnswer: item.correctAnswer,
-        explanation: item.explanation,
-        sourceKey: item.sourceKey,
-        sourceUrl: item.sourceUrl ?? undefined,
-        license: item.license ?? undefined,
-        reviewStatus: "approved",
-      },
-      categoriesByName,
-      sourcesByKey,
-    );
+  interface PreparedQuestion {
+    questionData: {
+      id: string;
+      text: string;
+      categoryId: string;
+      difficulty: QuestionDifficulty;
+      language: string;
+      correctOptionId: string;
+      explanation: string | null;
+      sourceId: string;
+      sourceName: string;
+      sourceUrl: string | null;
+      license: string | null;
+      textHash: string;
+      duplicateHash: string;
+      reviewStatus: "approved";
+      isActive: true;
+    };
+    optionRows: Array<{
+      id: string;
+      questionId: string;
+      canonicalKey: string;
+      text: string;
+      isCorrect: boolean;
+      sortOrder: number;
+    }>;
+    translationRows: Array<{
+      questionId: string;
+      language: string;
+      text: string;
+      optionTranslations: object;
+      explanation: string | null;
+      reviewStatus: "approved";
+    }>;
+  }
 
-    if (res.outcome === "imported") {
-      imported += 1;
-      if (res.questionId && item.translations?.length) {
-        for (const tr of item.translations) {
-          await prisma.questionTranslation.upsert({
-            where: {
-              questionId_language: {
-                questionId: res.questionId,
-                language: tr.language,
-              },
-            },
-            create: {
-              questionId: res.questionId,
-              language: tr.language,
-              text: tr.text,
-              optionTranslations: tr.optionTranslations as object,
-              explanation: tr.explanation,
-              reviewStatus: "approved",
-            },
-            update: {},
+  const prepared: PreparedQuestion[] = [];
+
+  for (const item of parsed.questions ?? []) {
+    const categoryId = categoriesByName.get(item.category);
+    const sourceId = sourcesByKey.get(item.sourceKey);
+    if (!categoryId || !sourceId) {
+      rejected += 1;
+      continue;
+    }
+
+    const validation = validateQuestionCandidate({
+      text: item.text,
+      category: item.category,
+      difficulty: item.difficulty,
+      language: item.language,
+      options: item.options,
+      correctAnswer: item.correctAnswer,
+      explanation: item.explanation,
+      sourceKey: item.sourceKey,
+      sourceUrl: item.sourceUrl ?? undefined,
+      license: item.license ?? undefined,
+      reviewStatus: "approved",
+    });
+
+    if (!validation.valid || !validation.normalized) {
+      rejected += 1;
+      continue;
+    }
+
+    const { text, options, correctIndex, textHash, duplicateHash } =
+      validation.normalized;
+
+    if (
+      existingDupHashes.has(duplicateHash) ||
+      existingTextHashes.has(textHash)
+    ) {
+      duplicate += 1;
+      continue;
+    }
+
+    existingDupHashes.add(duplicateHash);
+    existingTextHashes.add(textHash);
+
+    const questionId = randomUUID();
+    const sourceMeta = QUESTION_SOURCES[item.sourceKey];
+    let correctOptionId = "";
+
+    const optionRows = options.map((optText, idx) => {
+      const optId = randomUUID();
+      const isCorrect = idx === correctIndex;
+      if (isCorrect) correctOptionId = optId;
+      return {
+        id: optId,
+        questionId,
+        canonicalKey: CANONICAL_KEYS[idx]!,
+        text: optText,
+        isCorrect,
+        sortOrder: idx,
+      };
+    });
+
+    const translationRows = (item.translations ?? []).map((tr) => ({
+      questionId,
+      language: tr.language,
+      text: tr.text,
+      optionTranslations: tr.optionTranslations as object,
+      explanation: tr.explanation,
+      reviewStatus: "approved" as const,
+    }));
+
+    prepared.push({
+      questionData: {
+        id: questionId,
+        text,
+        categoryId,
+        difficulty: item.difficulty,
+        language: item.language ?? "en",
+        correctOptionId,
+        explanation: item.explanation?.trim() || null,
+        sourceId,
+        sourceName: sourceMeta?.name ?? item.sourceKey,
+        sourceUrl: item.sourceUrl ?? sourceMeta?.sourceUrl ?? null,
+        license: item.license ?? sourceMeta?.license ?? null,
+        textHash,
+        duplicateHash,
+        reviewStatus: "approved",
+        isActive: true,
+      },
+      optionRows,
+      translationRows,
+    });
+  }
+
+  for (let i = 0; i < prepared.length; i += BATCH_SIZE) {
+    const chunk = prepared.slice(i, i + BATCH_SIZE);
+    const questionRows = chunk.map((c) => c.questionData);
+    const optionRows = chunk.flatMap((c) => c.optionRows);
+    const translationRows = chunk.flatMap((c) => c.translationRows);
+
+    await prisma.$transaction(
+      async (tx) => {
+        await tx.question.createMany({ data: questionRows });
+        await tx.questionOption.createMany({ data: optionRows });
+        if (translationRows.length > 0) {
+          await tx.questionTranslation.createMany({
+            data: translationRows,
+            skipDuplicates: true,
           });
         }
-      }
-    } else if (res.outcome === "duplicate") {
-      duplicate += 1;
-    } else {
-      rejected += 1;
-    }
+      },
+      { timeout: 30000 },
+    );
+
+    imported += chunk.length;
   }
 
   await recordImportBatch(sourcesByKey.get("original")!, {
