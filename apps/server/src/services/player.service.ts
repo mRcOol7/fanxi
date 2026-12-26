@@ -3,6 +3,7 @@ import { prisma } from "../config/database";
 import { AppError } from "../middleware/error.middleware";
 import { getCurrentSeasonId } from "../utils/season";
 import { buildCategoryPlayerStats } from "../rankings/rating.service";
+import { broadcastFanLeaderboardUpdated } from "../sockets";
 
 export async function selectPlayerTeam(
   playerId: string,
@@ -74,7 +75,7 @@ export async function selectPlayerTeam(
     });
   });
 
-  return buildCategoryPlayerStats({
+  const stats = await buildCategoryPlayerStats({
     playerId,
     category: updatedPlayer.preferences?.category ?? "Mixed",
     selectedTeamCode: updatedPlayer.selectedTeam?.code ?? null,
@@ -82,6 +83,17 @@ export async function selectPlayerTeam(
     teamLockedForSeason: false,
     seasonId,
   });
+
+  broadcastFanLeaderboardUpdated({
+    teamCodes: [
+      ...(updatedPlayer.selectedTeam?.code
+        ? [updatedPlayer.selectedTeam.code.toLowerCase()]
+        : []),
+    ],
+    updatedAtMs: Date.now(),
+  });
+
+  return stats;
 }
 
 export async function updatePlayerPreferences(

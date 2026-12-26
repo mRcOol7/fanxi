@@ -9,6 +9,11 @@ import { getRatingLevel } from "@fanxi/shared";
 import { prisma } from "../config/database";
 import { getCurrentSeasonId } from "../utils/season";
 import {
+  FAN_QUALIFICATION_MIN_MATCHES,
+  formatFanLabel,
+  getViewerTeamRank,
+} from "./fan-leaderboard.service";
+import {
   calculatePlayerEloUpdate,
   DEFAULT_CATEGORY_RATING,
   type EloMatchOutcome,
@@ -419,7 +424,14 @@ export async function buildCategoryPlayerStats(params: {
   teamLockedForSeason: boolean;
   seasonId: string;
 }): Promise<PublicPlayerStats> {
-  const [catStats, recentRows] = await Promise.all([
+  const [playerRow, catStats, recentRows, teamRank] = await Promise.all([
+    prisma.anonymousPlayer.findUnique({
+      where: { id: params.playerId },
+      select: {
+        fanNumber: true,
+        selectedTeam: { select: { shortName: true } },
+      },
+    }),
     prisma.playerCategoryRating.findUnique({
       where: {
         playerId_category: {
@@ -435,6 +447,11 @@ export async function buildCategoryPlayerStats(params: {
       },
       orderBy: { createdAt: "desc" },
       take: 5,
+    }),
+    getViewerTeamRank({
+      playerId: params.playerId,
+      teamCode: params.selectedTeamCode,
+      category: params.category,
     }),
   ]);
 
@@ -465,12 +482,22 @@ export async function buildCategoryPlayerStats(params: {
     completedAt: r.createdAt.toISOString(),
   }));
 
+  const fanNumber = playerRow?.fanNumber ?? 0;
+  const fanLabel = formatFanLabel(
+    playerRow?.selectedTeam?.shortName ?? params.selectedTeamCode,
+    fanNumber,
+  );
+
   return {
+    fanNumber,
+    fanLabel,
     selectedTeamCode: params.selectedTeamCode,
     selectedTeamName: params.selectedTeamName,
     category: params.category,
     rating,
     level: getRatingLevel(rating),
+    teamRank,
+    qualificationMinMatches: FAN_QUALIFICATION_MIN_MATCHES,
     highestRating,
     matchesPlayed,
     wins,

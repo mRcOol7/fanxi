@@ -45,6 +45,7 @@ model Team {
 
 model AnonymousPlayer {
   id                String   @id @default(uuid())
+  fanNumber         Int      @unique
   selectedTeamId    String?
   rating            Int      @default(1200)
   matchesPlayed     Int      @default(0)

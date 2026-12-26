@@ -1,3 +1,5 @@
+import { randomInt } from "crypto";
+import { Prisma } from "@prisma/client";
 import type {
   AnonymousSessionResponse,
   PublicPlayerPreferences,
@@ -102,43 +104,86 @@ export async function findValidSession(rawToken: string): Promise<HydratedPlayer
   };
 }
 
+function randomFanNumberForDigits(digits: number): number {
+  const min = Math.pow(10, digits - 1);
+  const max = Math.pow(10, digits) - 1;
+  return randomInt(min, max + 1);
+}
+
 export async function createAnonymousSession(): Promise<HydratedPlayerContext> {
   const rawToken = generateSessionToken();
   const tokenHash = hashToken(rawToken);
   const seasonId = getCurrentSeasonId();
   const expiresAt = getRollingExpiry();
 
-  const created = await prisma.$transaction(async (tx) => {
-    const player = await tx.anonymousPlayer.create({
-      data: {
-        rating: 1200,
-        preferences: {
-          create: {
-            category: "Mixed",
-            difficulty: "Standard",
-            soundEnabled: true,
-            language: "en",
+  let created: {
+    player: {
+      id: string;
+      fanNumber: number;
+      selectedTeam: { code: string; fullName: string } | null;
+      preferences: {
+        category: string;
+        difficulty: string;
+        soundEnabled: boolean;
+        language: string;
+        tutorialCompleted: boolean;
+      } | null;
+    };
+    session: { id: string };
+  } | null = null;
+
+  for (let attempt = 0; attempt < 15; attempt++) {
+    const digits = attempt < 6 ? 5 : attempt < 11 ? 6 : 7;
+    const fanNumber = randomFanNumberForDigits(digits);
+
+    try {
+      created = await prisma.$transaction(async (tx) => {
+        const player = await tx.anonymousPlayer.create({
+          data: {
+            fanNumber,
+            rating: 1200,
+            preferences: {
+              create: {
+                category: "Mixed",
+                difficulty: "Standard",
+                soundEnabled: true,
+                language: "en",
+              },
+            },
           },
-        },
-      },
-      include: {
-        selectedTeam: {
-          select: { code: true, fullName: true },
-        },
-        preferences: true,
-      },
-    });
+          include: {
+            selectedTeam: {
+              select: { code: true, fullName: true },
+            },
+            preferences: true,
+          },
+        });
 
-    const session = await tx.playerSession.create({
-      data: {
-        playerId: player.id,
-        tokenHash,
-        expiresAt,
-      },
-    });
+        const session = await tx.playerSession.create({
+          data: {
+            playerId: player.id,
+            tokenHash,
+            expiresAt,
+          },
+        });
 
-    return { player, session };
-  });
+        return { player, session };
+      });
+      break;
+    } catch (err) {
+      if (
+        err instanceof Prisma.PrismaClientKnownRequestError &&
+        err.code === "P2002"
+      ) {
+        continue;
+      }
+      throw err;
+    }
+  }
+
+  if (!created) {
+    throw new Error("Unable to allocate unique anonymous fan number.");
+  }
 
   const preferences = formatPreferences(created.player.preferences);
   const stats = await buildCategoryPlayerStats({

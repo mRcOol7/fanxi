@@ -38,7 +38,10 @@ import {
   settleRankedMatchRatings,
 } from "../rankings/rating.service";
 import { settleTeamRatings } from "../rankings/team-rating.service";
-import { broadcastTeamLeaderboardUpdated } from "../sockets";
+import {
+  broadcastFanLeaderboardUpdated,
+  broadcastTeamLeaderboardUpdated,
+} from "../sockets";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
@@ -1139,6 +1142,16 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
       });
       if (settledTeamRatings.status === "applied") {
         broadcastTeamLeaderboardUpdated({ updatedAtMs: Date.now() });
+      }
+      if (settledRatings.settled) {
+        broadcastFanLeaderboardUpdated({
+          category: room.category,
+          teamCodes: [
+            room.playerA.teamCode.toLowerCase(),
+            room.playerB.teamCode.toLowerCase(),
+          ],
+          updatedAtMs: Date.now(),
+        });
       }
     }
   } catch {

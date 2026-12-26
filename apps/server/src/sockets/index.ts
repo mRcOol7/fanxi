@@ -195,6 +195,15 @@ export function broadcastTeamLeaderboardUpdated(payload: {
   ioInstance.emit(SOCKET_EVENTS.TEAM_LEADERBOARD_UPDATED, payload);
 }
 
+export function broadcastFanLeaderboardUpdated(payload: {
+  category?: string;
+  teamCodes?: string[];
+  updatedAtMs: number;
+}): void {
+  if (!ioInstance) return;
+  ioInstance.emit(SOCKET_EVENTS.FAN_LEADERBOARD_UPDATED, payload);
+}
+
 async function dispatchMatchmakingCycle(): Promise<void> {
   if (!ioInstance) return;
   try {

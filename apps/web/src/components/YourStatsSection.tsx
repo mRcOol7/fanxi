@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { ChevronDown, ChevronUp } from "lucide-react";
 import type { PublicPlayerStats } from "@fanxi/shared";
 import { getRatingLevel } from "@fanxi/shared";
@@ -17,7 +18,8 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
   const level = stats?.level ?? getRatingLevel(rating);
   const category = stats?.category ?? "Mixed";
   const highestRating = stats?.highestRating ?? 1200;
-  const matchesDisplay = stats ? String(stats.matchesPlayed) : "0";
+  const matchesPlayed = stats?.matchesPlayed ?? 0;
+  const matchesDisplay = String(matchesPlayed);
   const winsDisplay = stats ? String(stats.wins) : "0";
   const lossesDisplay = stats ? String(stats.losses) : "0";
   const drawsDisplay = stats ? String(stats.draws) : "0";
@@ -28,6 +30,9 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
   const currentStreakDisplay = stats ? String(stats.currentStreak) : "0";
   const bestStreakDisplay = stats ? String(stats.bestStreak) : "0";
   const recentOutcomes = stats?.recentOutcomes ?? [];
+  const qualificationMin = stats?.qualificationMinMatches ?? 10;
+  const fanLabel = stats?.fanLabel ?? "Anonymous Fan";
+  const teamRank = stats?.teamRank ?? null;
 
   return (
     <section
@@ -48,6 +53,7 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
             Your Stats
           </h2>
           <span className="text-xs text-[#65685F] tabular-nums">
+            {stats?.fanNumber ? `${fanLabel} · ` : ""}
             {category}: Rating {rating} ({level}) · {matchesDisplay} ranked
           </span>
         </div>
@@ -61,22 +67,38 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
       {isOpen && (
         <div className="mt-3 border border-[#D6D2C5] bg-[#FCFAF4] p-4 space-y-3">
           <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-[#D6D2C5]/70 pb-2.5 text-xs">
-            <span className="text-[#65685F]">
-              Franchise:{" "}
-              <span className="font-medium text-[#20251F]">
-                {stats?.selectedTeamName ?? "None selected"}
-              </span>
-              {stats?.teamLockedForSeason && (
-                <span className="ml-1.5 text-[10px] uppercase tracking-wider text-[#185440]">
-                  · Season Locked
+            <div className="space-y-0.5">
+              {stats?.fanNumber ? (
+                <div className="font-semibold text-[#20251F] tabular-nums">
+                  {fanLabel}
+                </div>
+              ) : null}
+              <div className="text-[#65685F]">
+                Franchise:{" "}
+                <span className="font-medium text-[#20251F]">
+                  {stats?.selectedTeamName ?? "None selected"}
                 </span>
+                {stats?.teamLockedForSeason && (
+                  <span className="ml-1.5 text-[10px] uppercase tracking-wider text-[#185440]">
+                    · Season Locked
+                  </span>
+                )}
+              </div>
+            </div>
+            <div className="text-right tabular-nums">
+              <div className="text-[#65685F]">
+                {category}:{" "}
+                <span className="font-semibold text-[#185440]">{rating}</span>{" "}
+                <span className="text-[#20251F]">({level})</span>
+              </div>
+              {stats?.selectedTeamCode && (
+                <div className="mt-0.5 text-[11px] text-[#65685F]">
+                  {teamRank !== null
+                    ? `Team Rank #${teamRank} (${category})`
+                    : `Qualification: ${Math.min(matchesPlayed, qualificationMin)}/${qualificationMin} ranked matches`}
+                </div>
               )}
-            </span>
-            <span className="text-[#65685F] tabular-nums">
-              {category}:{" "}
-              <span className="font-semibold text-[#185440]">{rating}</span>{" "}
-              <span className="text-[#20251F]">({level})</span>
-            </span>
+            </div>
           </div>
 
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -136,9 +158,19 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
             )}
           </div>
 
-          <p className="border-t border-[#D6D2C5] pt-2.5 text-xs text-[#65685F]">
-            Individual category ratings never reset monthly and stay with your browser even if you switch teams.
-          </p>
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#D6D2C5] pt-2.5 text-xs">
+            <p className="text-[#65685F]">
+              Individual category ratings never reset monthly and stay with your browser even if you switch teams.
+            </p>
+            {stats?.selectedTeamCode && (
+              <Link
+                href={`/teams/${stats.selectedTeamCode}/fans?category=${encodeURIComponent(category)}`}
+                className="shrink-0 border border-[#185440] bg-[#F5F2E9] px-3 py-1 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+              >
+                View Team Leaderboard
+              </Link>
+            )}
+          </div>
         </div>
       )}
     </section>

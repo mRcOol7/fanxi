@@ -1,7 +1,10 @@
 import { Router, type NextFunction, type Request, type Response } from "express";
 import { z } from "zod";
 import { AppError } from "../middleware/error.middleware";
+import { getTeamFanLeaderboard } from "../rankings/fan-leaderboard.service";
 import { getTeamLeaderboard } from "../rankings/team-leaderboard.service";
+import { findValidSession } from "../services/session.service";
+import { parseCookies, SESSION_COOKIE_NAME } from "../utils/cookies";
 
 export const rankingsRouter = Router();
 
@@ -21,6 +24,34 @@ rankingsRouter.get(
 
       const leaderboard = await getTeamLeaderboard(parsed.data);
       res.status(200).json(leaderboard);
+    } catch (error) {
+      next(error);
+    }
+  },
+);
+
+rankingsRouter.get(
+  "/teams/:teamCode/fans",
+  async (req: Request, res: Response, next: NextFunction): Promise<void> => {
+    try {
+      res.setHeader("Cache-Control", "private, no-store");
+      res.setHeader("Vary", "Cookie");
+
+      const cookies = parseCookies(req.headers.cookie);
+      const rawToken = cookies[SESSION_COOKIE_NAME];
+      const session = rawToken ? await findValidSession(rawToken) : null;
+
+      const teamCode = String(req.params.teamCode ?? "");
+      const category =
+        typeof req.query.category === "string" ? req.query.category : "Mixed";
+
+      const result = await getTeamFanLeaderboard({
+        teamCode,
+        category,
+        viewerPlayerId: session?.playerId ?? null,
+      });
+
+      res.status(200).json(result);
     } catch (error) {
       next(error);
     }

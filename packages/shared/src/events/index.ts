@@ -48,6 +48,7 @@ export const SOCKET_EVENTS = {
   FRIEND_ROOM_STATE: "friend:room_state",
   FRIEND_ROOM_ERROR: "friend:room_error",
   TEAM_LEADERBOARD_UPDATED: "rankings:teams_updated",
+  FAN_LEADERBOARD_UPDATED: "rankings:fans_updated",
 } as const;
 
 export interface ConnectionAckPayload {
@@ -95,6 +96,11 @@ export interface ServerToClientEvents {
     message: string;
   }) => void;
   [SOCKET_EVENTS.TEAM_LEADERBOARD_UPDATED]: (payload: {
+    updatedAtMs: number;
+  }) => void;
+  [SOCKET_EVENTS.FAN_LEADERBOARD_UPDATED]: (payload: {
+    category?: string;
+    teamCodes?: string[];
     updatedAtMs: number;
   }) => void;
   [SOCKET_EVENTS.REMATCH_STATE]: (payload: {

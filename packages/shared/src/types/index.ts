@@ -126,12 +126,65 @@ export interface TeamLeaderboardResponse {
   teams: TeamLeaderboardRow[];
 }
 
+export interface TeamFanLeaderboardEntry {
+  rank: number;
+  fanNumber: number;
+  fanLabel: string;
+  rating: number;
+  level: string;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+  accuracy: number | null;
+  isYou: boolean;
+}
+
+export interface TeamFanLeaderboardViewer {
+  fanNumber: number;
+  fanLabel: string;
+  isMemberOfTeam: boolean;
+  qualified: boolean;
+  rank: number | null;
+  inTop100: boolean;
+  rating: number;
+  level: string;
+  matchesPlayed: number;
+  matchesRemaining: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+  accuracy: number | null;
+}
+
+export interface TeamFanLeaderboardResponse {
+  team: {
+    code: string;
+    shortName: string;
+    fullName: string;
+    logoPath: string;
+    primaryColor: string;
+  };
+  category: string;
+  minMatchesRequired: number;
+  totalQualifiedFans: number;
+  serverNowMs: number;
+  fans: TeamFanLeaderboardEntry[];
+  viewer: TeamFanLeaderboardViewer | null;
+}
+
 export interface PublicPlayerStats {
+  fanNumber: number;
+  fanLabel: string;
   selectedTeamCode: string | null;
   selectedTeamName: string | null;
   category: string;
   rating: number;
   level: string;
+  teamRank: number | null;
+  qualificationMinMatches: number;
   highestRating: number;
   matchesPlayed: number;
   wins: number;
