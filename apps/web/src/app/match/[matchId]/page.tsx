@@ -944,6 +944,7 @@ export default function MultiplayerMatchPage({
                   isFriend={matchState.isFriendMatch}
                   isRematch={matchState.matchType === "rematch"}
                   ratingChanges={matchState.finalResult?.ratingChanges ?? null}
+                  teamContribution={matchState.finalResult?.teamContribution ?? null}
                   youTeamCode={matchState.you.teamCode}
                   opponentTeamCode={matchState.opponent.teamCode}
                   onPlayAgain={handlePlayAgain}

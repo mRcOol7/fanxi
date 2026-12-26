@@ -52,6 +52,29 @@ export interface PlayerMatchRatingChange {
   multiplier: number;
 }
 
+export interface TeamPeriodContributionSnapshot {
+  periodType: "SEASON" | "WEEK" | "ALL_TIME";
+  periodKey: string;
+  oldAdjustedRating: number;
+  newAdjustedRating: number;
+  roundedOldAdjusted: number;
+  roundedNewAdjusted: number;
+  roundedDelta: number;
+  matchesPlayed: number;
+  qualificationThreshold: number;
+  isProvisional: boolean;
+}
+
+export interface TeamMatchContribution {
+  status: "applied" | "excluded";
+  teamCode: string;
+  exclusionReason: string | null;
+  dailyLimit: number;
+  season: TeamPeriodContributionSnapshot | null;
+  week: TeamPeriodContributionSnapshot | null;
+  allTime: TeamPeriodContributionSnapshot | null;
+}
+
 export interface PublicPlayerStats {
   selectedTeamCode: string | null;
   selectedTeamName: string | null;
@@ -489,6 +512,7 @@ export interface MultiplayerMatchStatePayload {
       you: PlayerMatchRatingChange | null;
       opponent: PlayerMatchRatingChange | null;
     } | null;
+    teamContribution: TeamMatchContribution | null;
     teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
     superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
   } | null;

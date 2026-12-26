@@ -3,7 +3,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Download, Share2 } from "lucide-react";
-import type { PlayerMatchRatingChange } from "@fanxi/shared";
+import type {
+  PlayerMatchRatingChange,
+  TeamMatchContribution,
+} from "@fanxi/shared";
 import { TeamLogo } from "@/components/TeamLogo";
 import { IPL_TEAMS } from "@/config/teams";
 import type {
@@ -23,6 +26,7 @@ interface MatchResultCardProps {
     you: PlayerMatchRatingChange | null;
     opponent: PlayerMatchRatingChange | null;
   } | null;
+  teamContribution?: TeamMatchContribution | null;
   youTeamCode?: string;
   opponentTeamCode?: string;
   onPlayAgain?: () => void;
@@ -36,6 +40,7 @@ export function MatchResultCard({
   isFriend = false,
   isRematch = false,
   ratingChanges = null,
+  teamContribution = null,
   youTeamCode,
   opponentTeamCode,
   onPlayAgain,
@@ -185,6 +190,62 @@ export function MatchResultCard({
                 change={ratingChanges.opponent}
               />
             </div>
+            {teamContribution && (
+              <div className="mt-2.5 border border-[#D6D2C5] bg-[#F5F2E9]/50 px-3 py-2 text-left text-xs tabular-nums">
+                <div className="text-[10px] font-semibold uppercase tracking-wider text-[#65685F]">
+                  Your team contribution
+                </div>
+                {teamContribution.status === "excluded" ? (
+                  <p className="mt-1 text-[11px] text-[#65685F]">
+                    {teamContribution.exclusionReason}
+                  </p>
+                ) : teamContribution.season ? (
+                  <div className="mt-1 space-y-0.5">
+                    <div className="flex flex-wrap items-baseline justify-between gap-2">
+                      <span className="font-medium text-[#20251F]">
+                        {teamContribution.teamCode.toUpperCase()} · Season rating{" "}
+                        {teamContribution.season.roundedOldAdjusted ===
+                        teamContribution.season.roundedNewAdjusted ? (
+                          <span>
+                            {teamContribution.season.roundedNewAdjusted} (unchanged)
+                          </span>
+                        ) : (
+                          <span>
+                            {teamContribution.season.roundedOldAdjusted} →{" "}
+                            <strong
+                              className={
+                                teamContribution.season.roundedDelta > 0
+                                  ? "text-[#185440]"
+                                  : "text-[#AB422B]"
+                              }
+                            >
+                              {teamContribution.season.roundedNewAdjusted}
+                            </strong>{" "}
+                            <span
+                              className={
+                                teamContribution.season.roundedDelta > 0
+                                  ? "text-[#185440]"
+                                  : "text-[#AB422B]"
+                              }
+                            >
+                              ({teamContribution.season.roundedDelta > 0 ? "+" : ""}
+                              {teamContribution.season.roundedDelta})
+                            </span>
+                          </span>
+                        )}
+                      </span>
+                    </div>
+                    <div className="text-[11px] text-[#65685F]">
+                      {teamContribution.season.matchesPlayed} of{" "}
+                      {teamContribution.season.qualificationThreshold} qualifying matches
+                      {teamContribution.season.isProvisional
+                        ? " · Provisional"
+                        : " · Qualified"}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+            )}
           </div>
         ) : (
           <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">

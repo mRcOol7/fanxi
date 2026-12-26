@@ -13,6 +13,7 @@ import type {
   MultiplayerRematchState,
   PlayerMatchRatingChange,
   PracticeTeamScorecard,
+  TeamMatchContribution,
 } from "@fanxi/shared";
 import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
@@ -36,6 +37,7 @@ import {
   getPlayerCategoryRatingValue,
   settleRankedMatchRatings,
 } from "../rankings/rating.service";
+import { settleTeamRatings } from "../rankings/team-rating.service";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
@@ -243,6 +245,10 @@ export interface MultiplayerRoomRecord {
     ratingChanges?: {
       A: PlayerMatchRatingChange | null;
       B: PlayerMatchRatingChange | null;
+    } | null;
+    teamContribution?: {
+      A: TeamMatchContribution | null;
+      B: TeamMatchContribution | null;
     } | null;
   } | null;
   cancellationReason: string | null;
@@ -1097,11 +1103,34 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
       statsB,
     });
 
-    if (settledRatings.settled) {
-      room.finalResult.ratingChanges = {
-        A: settledRatings.playerA,
-        B: settledRatings.playerB,
-      };
+    const settledTeamRatings = await settleTeamRatings({
+      matchId: room.matchId,
+      matchType: room.matchType,
+      friendOrigin: Boolean(room.friendOrigin),
+      rankedEligible: room.rankedEligible,
+      completionReason: room.finalResult.completionReason,
+      playerAId: room.playerA.playerId,
+      playerBId: room.playerB.playerId,
+      playerATeamCode: room.playerA.teamCode,
+      playerBTeamCode: room.playerB.teamCode,
+      winnerRole: room.finalResult.winnerRole,
+      statsA,
+      statsB,
+    });
+
+    if (settledRatings.settled || settledTeamRatings.status !== "not_applicable") {
+      if (settledRatings.settled) {
+        room.finalResult.ratingChanges = {
+          A: settledRatings.playerA,
+          B: settledRatings.playerB,
+        };
+      }
+      if (settledTeamRatings.status !== "not_applicable") {
+        room.finalResult.teamContribution = {
+          A: settledTeamRatings.A,
+          B: settledTeamRatings.B,
+        };
+      }
       await saveRoom(room);
       await prisma.multiplayerMatch.update({
         where: { id: room.matchId },
@@ -1991,6 +2020,11 @@ export function toPublicMatchState(
                       ? room.finalResult.ratingChanges.B
                       : room.finalResult.ratingChanges.A,
                   }
+                : null,
+              teamContribution: room.finalResult.teamContribution
+                ? viewerIsA
+                  ? room.finalResult.teamContribution.A
+                  : room.finalResult.teamContribution.B
                 : null,
               ...scorecards,
             };

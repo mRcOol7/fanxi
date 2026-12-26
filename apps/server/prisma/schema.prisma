@@ -37,8 +37,10 @@ model Team {
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
-  players     AnonymousPlayer[]
-  memberships TeamMembership[]
+  players           AnonymousPlayer[]
+  memberships       TeamMembership[]
+  teamRatingPeriods TeamRatingPeriod[]
+  teamRatingHistory TeamRatingHistory[]
 }
 
 model AnonymousPlayer {
@@ -60,8 +62,9 @@ model AnonymousPlayer {
   preferences     PlayerPreferences?
   recoveryTokens  RecoveryToken[]
   questionHistory PlayerQuestionHistory[]
-  categoryRatings PlayerCategoryRating[]
-  ratingHistory   PlayerRatingHistory[]
+  categoryRatings        PlayerCategoryRating[]
+  ratingHistory          PlayerRatingHistory[]
+  teamDailyContributions TeamDailyContribution[]
 
   @@index([selectedTeamId])
 }
@@ -262,11 +265,14 @@ model MultiplayerMatch {
   loserRatingMultiplier  Int      @default(1)
   headline               String
   reason                 String
+  teamContributionStatus String?
+  teamExclusionReason    String?
   summaryPayload         Json
   completedAt            DateTime @default(now())
 
-  deliveries    MultiplayerDelivery[]
-  ratingHistory PlayerRatingHistory[]
+  deliveries        MultiplayerDelivery[]
+  ratingHistory     PlayerRatingHistory[]
+  teamRatingHistory TeamRatingHistory[]
 
   @@index([playerAId, completedAt])
   @@index([playerBId, completedAt])
@@ -325,6 +331,77 @@ model PlayerRatingHistory {
   @@unique([matchId, playerId])
   @@index([playerId, category, createdAt])
   @@index([playerId, createdAt])
+}
+
+model TeamRatingPeriod {
+  id                     String   @id @default(uuid())
+  teamCode               String
+  periodType             String
+  periodKey              String
+  rawRating              Float    @default(1500)
+  adjustedRating         Float    @default(1500)
+  previousRawRating      Float    @default(1500)
+  previousAdjustedRating Float    @default(1500)
+  lastDelta              Float    @default(0)
+  matchesPlayed          Int      @default(0)
+  wins                   Int      @default(0)
+  losses                 Int      @default(0)
+  draws                  Int      @default(0)
+  correctAnswers         Int      @default(0)
+  incorrectAnswers       Int      @default(0)
+  timeouts               Int      @default(0)
+  accuracy               Float?
+  currentStreak          Int      @default(0)
+  bestStreak             Int      @default(0)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  team Team @relation(fields: [teamCode], references: [code])
+
+  @@unique([teamCode, periodType, periodKey])
+  @@index([periodType, periodKey, adjustedRating])
+}
+
+model TeamRatingHistory {
+  id                   String   @id @default(uuid())
+  matchId              String
+  teamCode             String
+  opponentTeamCode     String
+  periodType           String
+  periodKey            String
+  oldRawRating         Float
+  newRawRating         Float
+  rawDelta             Float
+  oldAdjustedRating    Float
+  newAdjustedRating    Float
+  adjustedDelta        Float
+  opponentPreRawRating Float
+  expectedScore        Float
+  actualScore          Float
+  matchResult          String
+  completionReason     String
+  matchesPlayedAfter   Int
+  createdAt            DateTime @default(now())
+
+  match MultiplayerMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  team  Team             @relation(fields: [teamCode], references: [code])
+
+  @@unique([matchId, teamCode, periodType])
+  @@index([teamCode, periodType, periodKey, createdAt])
+}
+
+model TeamDailyContribution {
+  id                String   @id @default(uuid())
+  playerId          String
+  dayKey            String
+  contributionsUsed Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, dayKey])
+  @@index([dayKey])
 }
 
 model MultiplayerDelivery {
