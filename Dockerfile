@@ -19,7 +19,9 @@ COPY apps/server apps/server
 COPY apps/web apps/web
 
 ARG NEXT_PUBLIC_SITE_URL=https://fanxi.onrender.com
+ARG NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
+ENV NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION=$NEXT_PUBLIC_GOOGLE_SITE_VERIFICATION
 ENV NODE_ENV=production
 
 RUN pnpm --filter @fanxi/server exec prisma generate
