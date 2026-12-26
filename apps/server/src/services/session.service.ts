@@ -7,6 +7,7 @@ import { prisma } from "../config/database";
 import { env } from "../config/env";
 import { generateCsrfToken, generateSessionToken, hashToken } from "../utils/crypto";
 import { getCurrentSeasonId } from "../utils/season";
+import { buildCategoryPlayerStats } from "../rankings/rating.service";
 
 function getRollingExpiry(): Date {
   return new Date(Date.now() + env.SESSION_TTL_DAYS * 24 * 60 * 60 * 1000);
@@ -19,39 +20,6 @@ export interface HydratedPlayerContext {
   csrfToken: string;
   stats: PublicPlayerStats;
   preferences: PublicPlayerPreferences;
-}
-
-function formatPublicStats(
-  player: {
-    rating: number;
-    matchesPlayed: number;
-    wins: number;
-    losses: number;
-    draws: number;
-    questionsAnswered: number;
-    questionsCorrect: number;
-    selectedTeam: { code: string; fullName: string } | null;
-  },
-  membership: { rankedLockedAt: Date | null } | null,
-  seasonId: string,
-): PublicPlayerStats {
-  const accuracy =
-    player.questionsAnswered > 0
-      ? Math.round((player.questionsCorrect / player.questionsAnswered) * 100)
-      : null;
-
-  return {
-    selectedTeamCode: player.selectedTeam?.code ?? null,
-    selectedTeamName: player.selectedTeam?.fullName ?? null,
-    rating: player.rating,
-    matchesPlayed: player.matchesPlayed,
-    wins: player.wins,
-    losses: player.losses,
-    draws: player.draws,
-    accuracy,
-    teamLockedForSeason: Boolean(membership?.rankedLockedAt),
-    seasonId,
-  };
 }
 
 function formatPreferences(
@@ -114,17 +82,23 @@ export async function findValidSession(rawToken: string): Promise<HydratedPlayer
     }),
   ]);
 
+  const preferences = formatPreferences(session.player.preferences);
+  const stats = await buildCategoryPlayerStats({
+    playerId: session.playerId,
+    category: preferences.category,
+    selectedTeamCode: session.player.selectedTeam?.code ?? null,
+    selectedTeamName: session.player.selectedTeam?.fullName ?? null,
+    teamLockedForSeason: Boolean(session.player.memberships[0]?.rankedLockedAt),
+    seasonId,
+  });
+
   return {
     playerId: session.playerId,
     sessionId: session.id,
     rawToken,
     csrfToken: generateCsrfToken(rawToken),
-    stats: formatPublicStats(
-      session.player,
-      session.player.memberships[0] ?? null,
-      seasonId,
-    ),
-    preferences: formatPreferences(session.player.preferences),
+    stats,
+    preferences,
   };
 }
 
@@ -166,13 +140,23 @@ export async function createAnonymousSession(): Promise<HydratedPlayerContext> {
     return { player, session };
   });
 
+  const preferences = formatPreferences(created.player.preferences);
+  const stats = await buildCategoryPlayerStats({
+    playerId: created.player.id,
+    category: preferences.category,
+    selectedTeamCode: created.player.selectedTeam?.code ?? null,
+    selectedTeamName: created.player.selectedTeam?.fullName ?? null,
+    teamLockedForSeason: false,
+    seasonId,
+  });
+
   return {
     playerId: created.player.id,
     sessionId: created.session.id,
     rawToken,
     csrfToken: generateCsrfToken(rawToken),
-    stats: formatPublicStats(created.player, null, seasonId),
-    preferences: formatPreferences(created.player.preferences),
+    stats,
+    preferences,
   };
 }
 

@@ -942,6 +942,10 @@ export default function MultiplayerMatchPage({
                   fixture={resultFixture}
                   isPractice={false}
                   isFriend={matchState.isFriendMatch}
+                  isRematch={matchState.matchType === "rematch"}
+                  ratingChanges={matchState.finalResult?.ratingChanges ?? null}
+                  youTeamCode={matchState.you.teamCode}
+                  opponentTeamCode={matchState.opponent.teamCode}
                   onPlayAgain={handlePlayAgain}
                   onCreateNewRoom={() => router.push("/")}
                   onRematch={

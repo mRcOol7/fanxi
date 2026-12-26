@@ -11,6 +11,7 @@ import { loadMatchQuestionSet } from "../game-engine";
 import { isPlayerOnline } from "../services/presence.service";
 import { hasActiveFriendRoom } from "./friend-room.service";
 import { createRoomForMatchedPair } from "./room.service";
+import { getPlayerCategoryRatingValue } from "../rankings/rating.service";
 
 const ENTRY_TTL_SECONDS = 180;
 const MATCH_TTL_SECONDS = 300;
@@ -167,10 +168,14 @@ export async function joinMatchmakingQueue(
   }
 
   const joinedAtMs = Date.now();
+  const categoryRating = await getPlayerCategoryRatingValue(
+    playerId,
+    normalizedCategory,
+  );
   const entry: QueueEntry = {
     playerId,
     teamCode: player.selectedTeam.code,
-    rating: player.rating,
+    rating: categoryRating,
     category: normalizedCategory,
     difficultyMode: payload.difficultyMode,
     joinedAtMs,

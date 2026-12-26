@@ -2,6 +2,7 @@ import type { PublicPlayerPreferences, PublicPlayerStats } from "@fanxi/shared";
 import { prisma } from "../config/database";
 import { AppError } from "../middleware/error.middleware";
 import { getCurrentSeasonId } from "../utils/season";
+import { buildCategoryPlayerStats } from "../rankings/rating.service";
 
 export async function selectPlayerTeam(
   playerId: string,
@@ -66,27 +67,21 @@ export async function selectPlayerTeam(
         selectedTeam: {
           select: { code: true, fullName: true },
         },
+        preferences: {
+          select: { category: true },
+        },
       },
     });
   });
 
-  const accuracy =
-    updatedPlayer.questionsAnswered > 0
-      ? Math.round((updatedPlayer.questionsCorrect / updatedPlayer.questionsAnswered) * 100)
-      : null;
-
-  return {
+  return buildCategoryPlayerStats({
+    playerId,
+    category: updatedPlayer.preferences?.category ?? "Mixed",
     selectedTeamCode: updatedPlayer.selectedTeam?.code ?? null,
     selectedTeamName: updatedPlayer.selectedTeam?.fullName ?? null,
-    rating: updatedPlayer.rating,
-    matchesPlayed: updatedPlayer.matchesPlayed,
-    wins: updatedPlayer.wins,
-    losses: updatedPlayer.losses,
-    draws: updatedPlayer.draws,
-    accuracy,
     teamLockedForSeason: false,
     seasonId,
-  };
+  });
 }
 
 export async function updatePlayerPreferences(

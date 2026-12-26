@@ -70,3 +70,21 @@ export async function savePlayerPreferences(
 
   return response.json() as Promise<{ preferences: PublicPlayerPreferences }>;
 }
+
+export async function fetchPlayerStats(
+  category?: string,
+): Promise<{ stats: PublicPlayerStats }> {
+  const query = category
+    ? `?category=${encodeURIComponent(category)}`
+    : "";
+  const response = await fetch(`${ENV.API_URL}/api/player/stats${query}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, "Unable to load player stats"));
+  }
+
+  return response.json() as Promise<{ stats: PublicPlayerStats }>;
+}

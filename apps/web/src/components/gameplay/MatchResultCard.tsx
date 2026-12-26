@@ -1,8 +1,9 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronUp, Download, Share2 } from "lucide-react";
+import type { PlayerMatchRatingChange } from "@fanxi/shared";
 import { TeamLogo } from "@/components/TeamLogo";
 import { IPL_TEAMS } from "@/config/teams";
 import type {
@@ -17,6 +18,13 @@ interface MatchResultCardProps {
   fixture: MatchResultFixture;
   isPractice?: boolean;
   isFriend?: boolean;
+  isRematch?: boolean;
+  ratingChanges?: {
+    you: PlayerMatchRatingChange | null;
+    opponent: PlayerMatchRatingChange | null;
+  } | null;
+  youTeamCode?: string;
+  opponentTeamCode?: string;
   onPlayAgain?: () => void;
   onRematch?: () => void;
   onCreateNewRoom?: () => void;
@@ -26,6 +34,10 @@ export function MatchResultCard({
   fixture,
   isPractice = false,
   isFriend = false,
+  isRematch = false,
+  ratingChanges = null,
+  youTeamCode,
+  opponentTeamCode,
   onPlayAgain,
   onRematch,
   onCreateNewRoom,
@@ -157,14 +169,34 @@ export function MatchResultCard({
           </div>
         )}
 
-        {/* Phase 10 / Practice / Friend Rating Note */}
-        <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">
-          {isPractice
-            ? "Practice match · Your ratings remain unchanged."
-            : isFriend
-              ? "Friendly match · Ratings remain unchanged."
-              : "Rating updates will appear here once ranked play is enabled."}
-        </p>
+        {/* Ranked Elo Rating Update or Unranked Note */}
+        {ratingChanges?.you && ratingChanges?.opponent ? (
+          <div className="border-t border-[#D6D2C5]/70 pt-3">
+            <div className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-[#65685F]">
+              Ranked Rating Update
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <RatingDeltaPanel
+                label={`You${youTeamCode ? ` (${youTeamCode.toUpperCase()})` : ""}`}
+                change={ratingChanges.you}
+              />
+              <RatingDeltaPanel
+                label={`Opponent${opponentTeamCode ? ` (${opponentTeamCode.toUpperCase()})` : ""}`}
+                change={ratingChanges.opponent}
+              />
+            </div>
+          </div>
+        ) : (
+          <p className="border-t border-[#D6D2C5]/70 pt-2.5 text-[11px] text-[#65685F]">
+            {isPractice
+              ? "Practice match · Your ratings remain unchanged."
+              : isFriend
+                ? "Friendly match · Ratings remain unchanged."
+                : isRematch
+                  ? "Rematch · Unranked match, ratings remain unchanged."
+                  : "Unranked or abandoned match · Ratings remain unchanged."}
+          </p>
+        )}
       </section>
 
       {/* 2. Detailed Scorecard */}
@@ -378,5 +410,86 @@ function ScorecardTable({
         </table>
       </div>
     </section>
+  );
+}
+
+function RatingDeltaPanel({
+  label,
+  change,
+}: {
+  label: string;
+  change: PlayerMatchRatingChange;
+}) {
+  const [displayRating, setDisplayRating] = useState(change.oldRating);
+
+  useEffect(() => {
+    if (
+      typeof window !== "undefined" &&
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
+      setDisplayRating(change.newRating);
+      return;
+    }
+
+    const start = change.oldRating;
+    const end = change.newRating;
+    if (start === end) {
+      setDisplayRating(end);
+      return;
+    }
+
+    let frameId = 0;
+    const durationMs = 550;
+    const startTime = performance.now();
+
+    const step = (now: number) => {
+      const elapsed = now - startTime;
+      const progress = Math.min(1, elapsed / durationMs);
+      const eased = 1 - Math.pow(1 - progress, 3);
+      setDisplayRating(Math.round(start + (end - start) * eased));
+      if (progress < 1) {
+        frameId = requestAnimationFrame(step);
+      }
+    };
+
+    frameId = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(frameId);
+  }, [change.oldRating, change.newRating]);
+
+  const signedDelta =
+    change.delta > 0 ? `+${change.delta}` : String(change.delta);
+  const deltaColor =
+    change.delta > 0
+      ? "text-[#185440]"
+      : change.delta < 0
+        ? "text-[#AB422B]"
+        : "text-[#65685F]";
+
+  return (
+    <div className="border border-[#D6D2C5] bg-[#F5F2E9]/60 px-3 py-2 text-left text-xs tabular-nums">
+      <div className="flex items-center justify-between gap-2">
+        <span className="font-medium text-[#20251F]">{label}</span>
+        <span className={cn("font-semibold", deltaColor)}>{signedDelta}</span>
+      </div>
+      <div className="mt-1 flex items-baseline justify-between gap-2">
+        <span className="text-[#65685F]">
+          {change.oldRating} →{" "}
+          <strong className="text-sm text-[#20251F]">{displayRating}</strong>
+        </span>
+        <span className="text-[11px] font-medium text-[#20251F]">
+          {change.newLevel}
+        </span>
+      </div>
+      {change.promoted && (
+        <div className="mt-1 text-[10px] font-semibold uppercase tracking-wider text-[#185440]">
+          Promoted to {change.newLevel}
+        </div>
+      )}
+      {change.isForfeit && change.multiplier === 2 && (
+        <div className="mt-0.5 text-[10px] text-[#AB422B]">
+          2× forfeit penalty applied
+        </div>
+      )}
+    </div>
   );
 }

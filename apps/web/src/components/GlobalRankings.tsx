@@ -81,11 +81,41 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
         </button>
 
         {showRatingsInfo && (
-          <p className="mt-2 text-xs leading-relaxed text-[#65685F]">
-            Each ranked Brain Cricket match updates the participating franchises&apos; collective
-            rating based on match outcome, opponent strength, and run-rate efficiency. Teams remain
-            unranked until ranked play begins for the selected {period.toLowerCase()} window.
-          </p>
+          <div className="mt-2.5 space-y-2 text-xs leading-relaxed text-[#65685F]">
+            <p>
+              Every player starts at <strong className="text-[#20251F]">1200</strong> in each quiz
+              category (Standard and Advanced share the same category rating, while Mixed has its
+              own). Individual ratings are permanent — they never reset monthly or when you switch
+              IPL teams.
+            </p>
+            <p>
+              <strong className="text-[#20251F]">How Elo updates work:</strong> Your expected score
+              depends on your opponent&apos;s pre-match rating. Your first{" "}
+              <strong className="text-[#20251F]">20 ranked matches</strong> in a category use
+              placement factor <strong className="text-[#20251F]">K = 40</strong>; from match 21
+              onward, <strong className="text-[#20251F]">K = 16</strong>. Wins always gain at least
+              +1, normal losses drop at least -1, and draws can raise, lower, or hold your rating
+              depending on opponent strength. Forfeiting a ranked match applies{" "}
+              <strong className="text-[#20251F]">2× the normal loss</strong> (while the winner
+              receives the normal gain).
+            </p>
+            <p>
+              <strong className="text-[#20251F]">Example:</strong> If a 1200 player faces a 1300
+              opponent during placement matches (K = 40), their expected score is 0.36. Winning
+              earns +26 (to 1226); losing normally drops -14 (to 1186), or -28 on a forfeit.
+            </p>
+            <p>
+              <strong className="text-[#20251F]">Levels:</strong> Below 1100 Beginner · 1100–1199
+              Learner · 1200–1299 Average · 1300–1399 Good · 1400–1499 Strong · 1500–1599 Expert ·
+              1600–1699 Master · 1700+ Legend.
+            </p>
+            <p>
+              <strong className="text-[#20251F]">Unranked matches:</strong> Practice matches,
+              Play a Friend rooms, rematches, cancelled matches, and abandoned games never change
+              ratings. Team rankings for the {period.toLowerCase()} window will unlock in the next
+              phase.
+            </p>
+          </div>
         )}
       </div>
 

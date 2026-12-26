@@ -30,6 +30,7 @@ import {
   initAnonymousSession,
   savePlayerPreferences,
   savePlayerTeam,
+  fetchPlayerStats,
 } from "@/services/player.service";
 import {
   fetchPracticeAvailability,
@@ -181,8 +182,20 @@ export default function HomePage() {
       setSoundEnabled(nextPrefs.soundEnabled);
       soundManager.setEnabled(nextPrefs.soundEnabled);
       setLanguage(nextPrefs.language as LanguageCode);
-      if (stats) {
-        broadcastSync(stats, nextPrefs);
+
+      let nextStats = stats;
+      if (patch.category !== undefined) {
+        try {
+          const statsResult = await fetchPlayerStats(nextPrefs.category);
+          nextStats = statsResult.stats;
+          setStats(nextStats);
+        } catch {
+          // Keep existing stats if refresh fails
+        }
+      }
+
+      if (nextStats) {
+        broadcastSync(nextStats, nextPrefs);
       }
     } catch (err) {
       setPrefError(err instanceof Error ? err.message : "Failed to save preference.");

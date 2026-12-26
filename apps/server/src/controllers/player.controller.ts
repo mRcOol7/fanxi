@@ -66,12 +66,33 @@ export async function selectTeamController(
   }
 }
 
+import { buildCategoryPlayerStats } from "../rankings/rating.service";
+
 export async function getPlayerStatsController(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
   try {
+    const requestedCategory =
+      typeof req.query.category === "string" && req.query.category.trim().length > 0
+        ? req.query.category.trim()
+        : null;
+
+    if (requestedCategory && requestedCategory !== req.playerContext!.stats.category) {
+      const ctx = req.playerContext!;
+      const stats = await buildCategoryPlayerStats({
+        playerId: ctx.playerId,
+        category: requestedCategory,
+        selectedTeamCode: ctx.stats.selectedTeamCode,
+        selectedTeamName: ctx.stats.selectedTeamName,
+        teamLockedForSeason: ctx.stats.teamLockedForSeason,
+        seasonId: ctx.stats.seasonId,
+      });
+      res.status(200).json({ stats });
+      return;
+    }
+
     res.status(200).json({ stats: req.playerContext!.stats });
   } catch (error) {
     next(error);

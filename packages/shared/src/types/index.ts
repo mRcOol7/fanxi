@@ -30,15 +30,47 @@ export interface PublicTeam {
   isActive: boolean;
 }
 
+export interface PublicPlayerRecentOutcome {
+  matchId: string;
+  result: "win" | "loss" | "draw";
+  delta: number;
+  newRating: number;
+  opponentTeamCode: string;
+  completedAt: string;
+}
+
+export interface PlayerMatchRatingChange {
+  oldRating: number;
+  newRating: number;
+  delta: number;
+  oldLevel: string;
+  newLevel: string;
+  promoted: boolean;
+  kFactor: number;
+  matchResult: "win" | "loss" | "draw";
+  isForfeit: boolean;
+  multiplier: number;
+}
+
 export interface PublicPlayerStats {
   selectedTeamCode: string | null;
   selectedTeamName: string | null;
+  category: string;
   rating: number;
+  level: string;
+  highestRating: number;
   matchesPlayed: number;
   wins: number;
   losses: number;
   draws: number;
+  winPercentage: number | null;
   accuracy: number | null;
+  currentStreak: number;
+  bestStreak: number;
+  correctAnswers: number;
+  incorrectAnswers: number;
+  timeouts: number;
+  recentOutcomes: PublicPlayerRecentOutcome[];
   teamLockedForSeason: boolean;
   seasonId: string;
 }
@@ -453,6 +485,10 @@ export interface MultiplayerMatchStatePayload {
     forfeitByYou: boolean | null;
     winnerRatingMultiplier: number;
     loserRatingMultiplier: number;
+    ratingChanges: {
+      you: PlayerMatchRatingChange | null;
+      opponent: PlayerMatchRatingChange | null;
+    } | null;
     teamStats: [PracticeTeamScorecard, PracticeTeamScorecard];
     superOverStats?: [PracticeTeamScorecard, PracticeTeamScorecard];
   } | null;

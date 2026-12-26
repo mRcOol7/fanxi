@@ -60,6 +60,8 @@ model AnonymousPlayer {
   preferences     PlayerPreferences?
   recoveryTokens  RecoveryToken[]
   questionHistory PlayerQuestionHistory[]
+  categoryRatings PlayerCategoryRating[]
+  ratingHistory   PlayerRatingHistory[]
 
   @@index([selectedTeamId])
 }
@@ -263,10 +265,66 @@ model MultiplayerMatch {
   summaryPayload         Json
   completedAt            DateTime @default(now())
 
-  deliveries MultiplayerDelivery[]
+  deliveries    MultiplayerDelivery[]
+  ratingHistory PlayerRatingHistory[]
 
   @@index([playerAId, completedAt])
   @@index([playerBId, completedAt])
+}
+
+model PlayerCategoryRating {
+  id               String   @id @default(uuid())
+  playerId         String
+  category         String
+  rating           Int      @default(1200)
+  highestRating    Int      @default(1200)
+  matchesPlayed    Int      @default(0)
+  wins             Int      @default(0)
+  losses           Int      @default(0)
+  draws            Int      @default(0)
+  currentStreak    Int      @default(0)
+  bestStreak       Int      @default(0)
+  correctAnswers   Int      @default(0)
+  incorrectAnswers Int      @default(0)
+  timeouts         Int      @default(0)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  player AnonymousPlayer @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  @@unique([playerId, category])
+  @@index([playerId])
+  @@index([category, rating])
+}
+
+model PlayerRatingHistory {
+  id                String   @id @default(uuid())
+  matchId           String
+  playerId          String
+  category          String
+  difficultyMode    String
+  teamCode          String
+  opponentPlayerId  String
+  opponentTeamCode  String
+  opponentPreRating Int
+  oldRating         Int
+  newRating         Int
+  delta             Int
+  expectedScore     Float
+  actualScore       Float
+  kFactor           Int
+  matchResult       String
+  completionReason  String
+  isForfeit         Boolean  @default(false)
+  multiplier        Int      @default(1)
+  createdAt         DateTime @default(now())
+
+  player AnonymousPlayer  @relation(fields: [playerId], references: [id], onDelete: Cascade)
+  match  MultiplayerMatch @relation(fields: [matchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, playerId])
+  @@index([playerId, category, createdAt])
+  @@index([playerId, createdAt])
 }
 
 model MultiplayerDelivery {

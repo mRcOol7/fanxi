@@ -11,6 +11,7 @@ import type {
   MultiplayerMatchStatePayload,
   MultiplayerOutcomePreset,
   MultiplayerRematchState,
+  PlayerMatchRatingChange,
   PracticeTeamScorecard,
 } from "@fanxi/shared";
 import { prisma } from "../config/database";
@@ -31,6 +32,10 @@ import {
   type PlayerDeliveryState,
   type SelectedMatchQuestion,
 } from "../questions/selection.service";
+import {
+  getPlayerCategoryRatingValue,
+  settleRankedMatchRatings,
+} from "../rankings/rating.service";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
@@ -235,6 +240,10 @@ export interface MultiplayerRoomRecord {
     forfeitedByRole: "A" | "B" | null;
     winnerRatingMultiplier: number;
     loserRatingMultiplier: number;
+    ratingChanges?: {
+      A: PlayerMatchRatingChange | null;
+      B: PlayerMatchRatingChange | null;
+    } | null;
   } | null;
   cancellationReason: string | null;
 }
@@ -1052,6 +1061,53 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
         skipDuplicates: true,
       });
     }
+
+    const statsA = room.completedInnings.reduce(
+      (acc, inn) => ({
+        correctAnswers: acc.correctAnswers + inn.statsA.correctAnswers,
+        incorrectAnswers: acc.incorrectAnswers + inn.statsA.incorrectAnswers,
+        timeouts: acc.timeouts + inn.statsA.timeouts,
+      }),
+      { correctAnswers: 0, incorrectAnswers: 0, timeouts: 0 },
+    );
+    const statsB = room.completedInnings.reduce(
+      (acc, inn) => ({
+        correctAnswers: acc.correctAnswers + inn.statsB.correctAnswers,
+        incorrectAnswers: acc.incorrectAnswers + inn.statsB.incorrectAnswers,
+        timeouts: acc.timeouts + inn.statsB.timeouts,
+      }),
+      { correctAnswers: 0, incorrectAnswers: 0, timeouts: 0 },
+    );
+
+    const settledRatings = await settleRankedMatchRatings({
+      matchId: room.matchId,
+      matchType: room.matchType,
+      friendOrigin: Boolean(room.friendOrigin),
+      rankedEligible: room.rankedEligible,
+      category: room.category,
+      difficultyMode: room.difficultyMode,
+      completionReason: room.finalResult.completionReason,
+      playerAId: room.playerA.playerId,
+      playerBId: room.playerB.playerId,
+      playerATeamCode: room.playerA.teamCode,
+      playerBTeamCode: room.playerB.teamCode,
+      winnerRole: room.finalResult.winnerRole,
+      forfeitedByRole: room.finalResult.forfeitedByRole,
+      statsA,
+      statsB,
+    });
+
+    if (settledRatings.settled) {
+      room.finalResult.ratingChanges = {
+        A: settledRatings.playerA,
+        B: settledRatings.playerB,
+      };
+      await saveRoom(room);
+      await prisma.multiplayerMatch.update({
+        where: { id: room.matchId },
+        data: { summaryPayload: room as unknown as object },
+      });
+    }
   } catch {
     // Non-fatal persistence guard
   }
@@ -1146,6 +1202,11 @@ export async function createFriendMatchReservation(params: {
     .sadd(ACTIVE_MATCHES_SET_KEY, matchId)
     .exec();
 
+  const [hostRating, guestRating] = await Promise.all([
+    getPlayerCategoryRatingValue(params.host.playerId, params.category),
+    getPlayerCategoryRatingValue(params.guest.playerId, params.category),
+  ]);
+
   await createRoomForMatchedPair({
     matchId,
     matchType: "friend",
@@ -1156,12 +1217,12 @@ export async function createFriendMatchReservation(params: {
     playerA: {
       playerId: params.host.playerId,
       teamCode: params.host.teamCode,
-      rating: 1200,
+      rating: hostRating,
     },
     playerB: {
       playerId: params.guest.playerId,
       teamCode: params.guest.teamCode,
-      rating: 1200,
+      rating: guestRating,
     },
   });
 
@@ -1921,6 +1982,16 @@ export function toPublicMatchState(
               forfeitByYou,
               winnerRatingMultiplier: room.finalResult.winnerRatingMultiplier ?? 1,
               loserRatingMultiplier: room.finalResult.loserRatingMultiplier ?? 1,
+              ratingChanges: room.finalResult.ratingChanges
+                ? {
+                    you: viewerIsA
+                      ? room.finalResult.ratingChanges.A
+                      : room.finalResult.ratingChanges.B,
+                    opponent: viewerIsA
+                      ? room.finalResult.ratingChanges.B
+                      : room.finalResult.ratingChanges.A,
+                  }
+                : null,
               ...scorecards,
             };
           })()
