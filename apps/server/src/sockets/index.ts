@@ -188,6 +188,13 @@ export function broadcastPresence(snapshot: PresenceSnapshot): void {
   ioInstance.emit(SOCKET_EVENTS.TEAM_PRESENCE_UPDATED, { byTeam: snapshot.byTeam });
 }
 
+export function broadcastTeamLeaderboardUpdated(payload: {
+  updatedAtMs: number;
+}): void {
+  if (!ioInstance) return;
+  ioInstance.emit(SOCKET_EVENTS.TEAM_LEADERBOARD_UPDATED, payload);
+}
+
 async function dispatchMatchmakingCycle(): Promise<void> {
   if (!ioInstance) return;
   try {

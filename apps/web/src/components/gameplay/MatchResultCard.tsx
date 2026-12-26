@@ -201,40 +201,40 @@ export function MatchResultCard({
                   </p>
                 ) : teamContribution.season ? (
                   <div className="mt-1 space-y-0.5">
-                    <div className="flex flex-wrap items-baseline justify-between gap-2">
-                      <span className="font-medium text-[#20251F]">
-                        {teamContribution.teamCode.toUpperCase()} · Season rating{" "}
-                        {teamContribution.season.roundedOldAdjusted ===
-                        teamContribution.season.roundedNewAdjusted ? (
-                          <span>
-                            {teamContribution.season.roundedNewAdjusted} (unchanged)
+                    {(() => {
+                      const oldVal = teamContribution.season.oldAdjustedRating;
+                      const newVal = teamContribution.season.newAdjustedRating;
+                      const delta = newVal - oldVal;
+                      const deltaRounded = Number(delta.toFixed(2));
+                      const sign = deltaRounded > 0 ? "+" : "";
+                      const deltaColor =
+                        deltaRounded > 0
+                          ? "text-[#185440]"
+                          : deltaRounded < 0
+                            ? "text-[#AB422B]"
+                            : "text-[#65685F]";
+                      return (
+                        <div className="flex flex-wrap items-baseline justify-between gap-2">
+                          <span className="font-medium text-[#20251F]">
+                            {teamContribution.teamCode.toUpperCase()} ·{" "}
+                            {deltaRounded === 0 ? (
+                              <span>{newVal.toFixed(2)} (unchanged)</span>
+                            ) : (
+                              <span>
+                                {oldVal.toFixed(2)} →{" "}
+                                <strong className={deltaColor}>
+                                  {newVal.toFixed(2)}
+                                </strong>{" "}
+                                <span className={deltaColor}>
+                                  ({sign}
+                                  {delta.toFixed(2)})
+                                </span>
+                              </span>
+                            )}
                           </span>
-                        ) : (
-                          <span>
-                            {teamContribution.season.roundedOldAdjusted} →{" "}
-                            <strong
-                              className={
-                                teamContribution.season.roundedDelta > 0
-                                  ? "text-[#185440]"
-                                  : "text-[#AB422B]"
-                              }
-                            >
-                              {teamContribution.season.roundedNewAdjusted}
-                            </strong>{" "}
-                            <span
-                              className={
-                                teamContribution.season.roundedDelta > 0
-                                  ? "text-[#185440]"
-                                  : "text-[#AB422B]"
-                              }
-                            >
-                              ({teamContribution.season.roundedDelta > 0 ? "+" : ""}
-                              {teamContribution.season.roundedDelta})
-                            </span>
-                          </span>
-                        )}
-                      </span>
-                    </div>
+                        </div>
+                      );
+                    })()}
                     <div className="text-[11px] text-[#65685F]">
                       {teamContribution.season.matchesPlayed} of{" "}
                       {teamContribution.season.qualificationThreshold} qualifying matches

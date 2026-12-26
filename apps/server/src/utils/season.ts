@@ -75,3 +75,68 @@ export function getCurrentWeekId(date: Date = new Date()): string {
 export function getCurrentDayKey(date: Date = new Date()): string {
   return getKolkataDateParts(date).dayKey;
 }
+
+const IST_OFFSET_MS = 330 * 60 * 1000;
+const MONTH_NAMES = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+];
+
+export function getSeasonBounds(date: Date = new Date()): {
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number;
+  endsAtMs: number;
+} {
+  const { year, month, seasonKey } = getKolkataDateParts(date);
+  const startsAtMs = Date.UTC(year, month - 1, 1) - IST_OFFSET_MS;
+  const endsAtMs = Date.UTC(year, month, 1) - IST_OFFSET_MS;
+  const displayName = `${MONTH_NAMES[month - 1] ?? "Season"} ${year}`;
+  return {
+    periodKey: seasonKey,
+    displayName,
+    startsAtMs,
+    endsAtMs,
+  };
+}
+
+export function getWeekBounds(date: Date = new Date()): {
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number;
+  endsAtMs: number;
+} {
+  const { year, month, day, weekdayShort } = getKolkataDateParts(date);
+  const offsetMap: Record<string, number> = {
+    Mon: 0,
+    Tue: 1,
+    Wed: 2,
+    Thu: 3,
+    Fri: 4,
+    Sat: 5,
+    Sun: 6,
+  };
+  const offset = offsetMap[weekdayShort] ?? 0;
+  const mondayUtcMidnight = Date.UTC(year, month - 1, day - offset);
+  const monday = new Date(mondayUtcMidnight);
+  const y = monday.getUTCFullYear();
+  const m = String(monday.getUTCMonth() + 1).padStart(2, "0");
+  const d = String(monday.getUTCDate()).padStart(2, "0");
+  const monthShort = (MONTH_NAMES[monday.getUTCMonth()] ?? "").slice(0, 3);
+  return {
+    periodKey: `${y}-${m}-${d}`,
+    displayName: `Week of ${monthShort} ${monday.getUTCDate()}`,
+    startsAtMs: mondayUtcMidnight - IST_OFFSET_MS,
+    endsAtMs: mondayUtcMidnight + 7 * 24 * 60 * 60 * 1000 - IST_OFFSET_MS,
+  };
+}

@@ -6,6 +6,7 @@ import { friendRouter } from "./routes/friend.routes";
 import { healthRouter } from "./routes/health.routes";
 import { playerRouter } from "./routes/player.routes";
 import { practiceRouter } from "./routes/practice.routes";
+import { rankingsRouter } from "./routes/rankings.routes";
 import { sessionRouter } from "./routes/session.routes";
 import { teamRouter } from "./routes/team.routes";
 
@@ -26,6 +27,7 @@ export function createApp() {
   app.use("/api/player", playerRouter);
   app.use("/api/practice", practiceRouter);
   app.use("/api/friend", friendRouter);
+  app.use("/api/rankings", rankingsRouter);
 
   app.use(notFoundHandler);
   app.use(errorHandler);

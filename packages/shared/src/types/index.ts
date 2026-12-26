@@ -75,6 +75,57 @@ export interface TeamMatchContribution {
   allTime: TeamPeriodContributionSnapshot | null;
 }
 
+export type TeamLeaderboardPeriodParam = "season" | "week" | "all-time";
+
+export interface TeamLeaderboardOutcome {
+  result: "win" | "loss" | "draw";
+  opponentTeamCode: string;
+  adjustedDelta: number;
+  completedAt: string;
+}
+
+export interface TeamLeaderboardRow {
+  rank: number | null;
+  teamCode: string;
+  shortName: string;
+  fullName: string;
+  logoPath: string;
+  primaryColor: string;
+  status: "qualified" | "provisional" | "unranked";
+  adjustedRating: number;
+  roundedRating: number;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+  accuracy: number | null;
+  currentStreak: number;
+  bestStreak: number;
+  qualificationThreshold: number;
+  qualificationProgress: number;
+  recentOutcomes: TeamLeaderboardOutcome[];
+}
+
+export interface TeamLeaderboardResponse {
+  period: TeamLeaderboardPeriodParam;
+  periodType: "SEASON" | "WEEK" | "ALL_TIME";
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number | null;
+  endsAtMs: number | null;
+  serverNowMs: number;
+  totalMatches: number;
+  qualificationThreshold: number;
+  thresholds: {
+    season: number;
+    week: number;
+    allTime: number;
+  };
+  dailyLimit: number;
+  teams: TeamLeaderboardRow[];
+}
+
 export interface PublicPlayerStats {
   selectedTeamCode: string | null;
   selectedTeamName: string | null;

@@ -47,6 +47,7 @@ export const SOCKET_EVENTS = {
   FRIEND_CANCEL_ROOM: "friend:cancel_room",
   FRIEND_ROOM_STATE: "friend:room_state",
   FRIEND_ROOM_ERROR: "friend:room_error",
+  TEAM_LEADERBOARD_UPDATED: "rankings:teams_updated",
 } as const;
 
 export interface ConnectionAckPayload {
@@ -92,6 +93,9 @@ export interface ServerToClientEvents {
   [SOCKET_EVENTS.MATCH_ERROR]: (payload: {
     code: string;
     message: string;
+  }) => void;
+  [SOCKET_EVENTS.TEAM_LEADERBOARD_UPDATED]: (payload: {
+    updatedAtMs: number;
   }) => void;
   [SOCKET_EVENTS.REMATCH_STATE]: (payload: {
     matchId: string;

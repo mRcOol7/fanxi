@@ -38,6 +38,7 @@ import {
   settleRankedMatchRatings,
 } from "../rankings/rating.service";
 import { settleTeamRatings } from "../rankings/team-rating.service";
+import { broadcastTeamLeaderboardUpdated } from "../sockets";
 
 const ROOM_TTL_SECONDS = 600;
 const INTRO_DURATION_MS = 3000;
@@ -748,7 +749,7 @@ export function evaluateEndOfDeliveryTransition(
 
   if (inn.runs >= target) {
     const winnerRole = inn.battingRole;
-    const winnerTeam = teamForRole(room, winnerRole);
+    const winnerTeam = teamForRole(room, winnerRole).toUpperCase();
     const wRem = Math.max(1, inn.maxWickets - inn.wickets);
     const bRem = Math.max(0, inn.maxBalls - inn.ballsBowled);
     const headline = isSuperOver
@@ -818,7 +819,7 @@ export function evaluateEndOfDeliveryTransition(
 
   // Defending team won
   const winnerRole = inn.bowlingRole;
-  const winnerTeam = teamForRole(room, winnerRole);
+  const winnerTeam = teamForRole(room, winnerRole).toUpperCase();
   const margin = target - 1 - inn.runs;
   const headline = isSuperOver
     ? `${winnerTeam} won Super Over ${inn.superOverRound} by ${margin} ${margin === 1 ? "run" : "runs"}.`
@@ -1136,6 +1137,9 @@ async function persistCompletedMatch(room: MultiplayerRoomRecord): Promise<void>
         where: { id: room.matchId },
         data: { summaryPayload: room as unknown as object },
       });
+      if (settledTeamRatings.status === "applied") {
+        broadcastTeamLeaderboardUpdated({ updatedAtMs: Date.now() });
+      }
     }
   } catch {
     // Non-fatal persistence guard
@@ -1495,7 +1499,7 @@ export function settleForfeitOrAbandon(
     };
   } else {
     const winnerRole: "A" | "B" = forfeitedByRole === "A" ? "B" : "A";
-    const winnerTeam = teamForRole(room, winnerRole);
+    const winnerTeam = teamForRole(room, winnerRole).toUpperCase();
     const ranked = room.rankedEligible && room.matchType === "random";
     room.finalResult = {
       winnerRole,
@@ -1996,9 +2000,10 @@ export function toPublicMatchState(
               room.finalResult.winnerTeamCode
             ) {
               const label = outcomeType === "victory" ? "(You)" : "(Opponent)";
+              const upperTeam = room.finalResult.winnerTeamCode.toUpperCase();
               headline = headline.replace(
-                `${room.finalResult.winnerTeamCode}`,
-                `${room.finalResult.winnerTeamCode.toUpperCase()} ${label}`,
+                new RegExp(`^${room.finalResult.winnerTeamCode}\\b`, "i"),
+                `${upperTeam} ${label}`,
               );
             }
 
