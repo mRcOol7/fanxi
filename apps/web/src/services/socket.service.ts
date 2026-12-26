@@ -9,7 +9,8 @@ import { ENV } from "@/config/env";
 export type FanXISocket = Socket<ServerToClientEvents, ClientToServerEvents>;
 
 export function createSocketClient(auth?: SocketAuthPayload): FanXISocket {
-  return io(ENV.SOCKET_URL, {
+  const url = ENV.SOCKET_URL || undefined;
+  return io(url, {
     autoConnect: false,
     withCredentials: true,
     transports: ["websocket", "polling"],

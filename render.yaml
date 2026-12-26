@@ -1,0 +1,47 @@
+services:
+  - type: web
+    name: fanxi
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_WEB
+        value: "true"
+      - key: PORT
+        value: "10000"
+      - key: NODE_OPTIONS
+        value: --max-old-space-size=384
+      - key: DATABASE_URL
+        sync: false
+      - key: DIRECT_DATABASE_URL
+        sync: false
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: fanxi-redis
+          property: connectionString
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: SESSION_TTL_DAYS
+        value: "30"
+      - key: NEXT_PUBLIC_SITE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: TURNSTILE_ENABLED
+        value: "true"
+      - key: NEXT_PUBLIC_TURNSTILE_SITE_KEY
+        sync: false
+      - key: TURNSTILE_SECRET_KEY
+        sync: false
+      - key: TURNSTILE_EXPECTED_HOSTNAMES
+        sync: false
+
+  - type: keyvalue
+    name: fanxi-redis
+    plan: free
+    maxmemoryPolicy: noeviction
+    ipAllowList: []

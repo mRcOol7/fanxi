@@ -10,7 +10,7 @@ export async function saveQuestionCandidate(
   candidate: QuestionCandidate,
   categoriesByName: Map<string, string>,
   sourcesByKey: Map<string, string>,
-): Promise<{ outcome: SaveOutcome; reason?: string }> {
+): Promise<{ outcome: SaveOutcome; reason?: string; questionId?: string }> {
   const categoryId = categoriesByName.get(candidate.category);
   if (!categoryId) {
     return { outcome: "rejected", reason: `Unknown category: ${candidate.category}` };
@@ -42,7 +42,7 @@ export async function saveQuestionCandidate(
   const sourceMeta = QUESTION_SOURCES[candidate.sourceKey];
 
   try {
-    await prisma.$transaction(async (tx) => {
+    const createdQuestionId = await prisma.$transaction(async (tx) => {
       const question = await tx.question.create({
         data: {
           text,
@@ -84,9 +84,11 @@ export async function saveQuestionCandidate(
           data: { correctOptionId },
         });
       }
+
+      return question.id;
     });
 
-    return { outcome: "imported" };
+    return { outcome: "imported", questionId: createdQuestionId };
   } catch (error) {
     // Handle concurrent unique constraint collision gracefully as duplicate
     if (

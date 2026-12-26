@@ -12,12 +12,23 @@ import { securityRouter } from "./routes/security.routes";
 import { sessionRouter } from "./routes/session.routes";
 import { teamRouter } from "./routes/team.routes";
 
-export function createApp() {
+export function createApp(options?: { enableFrontendFallback?: boolean }) {
   const app = express();
+  app.set("trust proxy", 1);
+
+  const allowedOrigins = env.CORS_ORIGIN.split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
 
   app.use(
     cors({
-      origin: env.CORS_ORIGIN,
+      origin: (origin, callback) => {
+        if (!origin || allowedOrigins.includes(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error("CORS origin not allowed"));
+        }
+      },
       credentials: true,
     }),
   );
@@ -33,7 +44,11 @@ export function createApp() {
   app.use("/api/rankings", rankingsRouter);
   app.use("/api/security", securityRouter);
 
-  app.use(notFoundHandler);
+  if (options?.enableFrontendFallback) {
+    app.use("/api", notFoundHandler);
+  } else {
+    app.use(notFoundHandler);
+  }
   app.use(errorHandler);
 
   return app;

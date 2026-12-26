@@ -5,8 +5,8 @@ import { env } from "./env";
 export const redis = new Redis(env.REDIS_URL, {
   lazyConnect: true,
   maxRetriesPerRequest: 2,
-  enableOfflineQueue: true,
-  retryStrategy: (times) => (times <= 3 ? Math.min(times * 200, 1000) : null),
+  enableOfflineQueue: false,
+  retryStrategy: (times) => Math.min(times * 250, 5000),
 });
 
 redis.on("error", () => {

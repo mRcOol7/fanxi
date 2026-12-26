@@ -16,7 +16,9 @@
     "questions:reports": "tsx src/questions/cli.ts reports",
     "questions:expand": "tsx src/questions/cli.ts expand",
     "questions:verify": "tsx src/questions/cli.ts verify",
-    "questions:duplicates": "tsx src/questions/cli.ts duplicates"
+    "questions:duplicates": "tsx src/questions/cli.ts duplicates",
+    "questions:export-production": "tsx src/questions/cli.ts export-production",
+    "questions:import-production": "tsx src/questions/cli.ts import-production"
   },
   "dependencies": {
     "@fanxi/shared": "workspace:*",

@@ -11,6 +11,10 @@ import { recordImportBatch, saveQuestionCandidate } from "./store";
 import { runBulkExpansion } from "./expand";
 import { verifyQuestionBank } from "./verifier";
 import { auditQuestionDuplicates } from "./duplicates";
+import {
+  exportProductionQuestions,
+  importProductionQuestions,
+} from "./production-transfer";
 
 async function runSeed(): Promise<void> {
   const { categoriesByName, sourcesByKey } = await ensureCategoriesAndSources();
@@ -203,9 +207,17 @@ async function main(): Promise<void> {
     } else if (command === "duplicates") {
       const report = await auditQuestionDuplicates();
       console.log(JSON.stringify(report, null, 2));
+    } else if (command === "export-production") {
+      const outPath = rest[0];
+      const res = await exportProductionQuestions(outPath);
+      console.log(JSON.stringify(res, null, 2));
+    } else if (command === "import-production") {
+      const inPath = rest[0];
+      const res = await importProductionQuestions(inPath);
+      console.log(JSON.stringify(res, null, 2));
     } else {
       throw new Error(
-        `Unknown command: ${command}. Use seed | import | stats | reports | expand | verify | duplicates`,
+        `Unknown command: ${command}. Use seed | import | stats | reports | expand | verify | duplicates | export-production | import-production`,
       );
     }
   } finally {
