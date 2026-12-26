@@ -11,6 +11,11 @@ import {
   type SocketData,
 } from "@fanxi/shared";
 import { env } from "../config/env";
+import {
+  ensureRedisConnected,
+  isRedisReady,
+  isRedisTransientError,
+} from "../config/redis";
 import { consumeRateLimit } from "../middleware/rate-limit.middleware";
 import {
   recordEventBurst,
@@ -123,6 +128,8 @@ const friendReadySchema = z.object({
 let ioInstance: TypedSocketServer | null = null;
 let matchmakingInterval: NodeJS.Timeout | null = null;
 let roomTickInterval: NodeJS.Timeout | null = null;
+let isRoomTickRunning = false;
+let isMatchmakingRunning = false;
 
 export function emitFriendRoomState(room: InternalFriendRoom): void {
   if (!ioInstance) return;
@@ -149,7 +156,12 @@ function emitMatchStateToParticipants(room: MultiplayerRoomRecord): void {
 }
 
 async function dispatchRoomTickCycle(): Promise<void> {
-  if (!ioInstance) return;
+  if (!ioInstance || isRoomTickRunning) return;
+  if (!isRedisReady()) {
+    void ensureRedisConnected().catch(() => {});
+    return;
+  }
+  isRoomTickRunning = true;
   try {
     const changed = await tickActiveMatchRooms();
     for (const room of changed) {
@@ -177,9 +189,13 @@ async function dispatchRoomTickCycle(): Promise<void> {
       emitFriendRoomState(fRoom);
     }
   } catch (err) {
-    logger.warn(
-      `dispatchRoomTickCycle error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`,
-    );
+    if (!isRedisTransientError(err)) {
+      logger.warn(
+        `dispatchRoomTickCycle error: ${err instanceof Error ? err.stack ?? err.message : String(err)}`,
+      );
+    }
+  } finally {
+    isRoomTickRunning = false;
   }
 }
 
@@ -210,7 +226,12 @@ export function broadcastFanLeaderboardUpdated(payload: {
 }
 
 async function dispatchMatchmakingCycle(): Promise<void> {
-  if (!ioInstance) return;
+  if (!ioInstance || isMatchmakingRunning) return;
+  if (!isRedisReady()) {
+    void ensureRedisConnected().catch(() => {});
+    return;
+  }
+  isMatchmakingRunning = true;
   try {
     const pairs = await runMatchmakingCycle();
     for (const pair of pairs) {
@@ -236,6 +257,8 @@ async function dispatchMatchmakingCycle(): Promise<void> {
     }
   } catch {
     // Graceful no-op if Redis is temporarily unavailable
+  } finally {
+    isMatchmakingRunning = false;
   }
 }
 

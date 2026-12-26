@@ -13,7 +13,21 @@ redis.on("error", () => {
   // Handled gracefully by health checks and callers.
 });
 
+export function isRedisReady(): boolean {
+  return redis.status === "ready";
+}
+
+export function isRedisTransientError(err: unknown): boolean {
+  if (!(err instanceof Error)) return false;
+  return (
+    err.message.includes("Stream isn't writeable") ||
+    err.message.includes("enableOfflineQueue") ||
+    err.message.includes("Connection is closed")
+  );
+}
+
 export async function ensureRedisConnected(): Promise<void> {
+  if (redis.status === "ready") return;
   if (redis.status === "wait" || redis.status === "end") {
     await redis.connect();
   }

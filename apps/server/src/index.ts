@@ -6,7 +6,7 @@ import type { Request, Response } from "express";
 import { createApp } from "./app";
 import { disconnectPostgres } from "./config/database";
 import { env } from "./config/env";
-import { disconnectRedis } from "./config/redis";
+import { disconnectRedis, ensureRedisConnected } from "./config/redis";
 import { finalizeCompletedSeasons } from "./rankings/season-archive.service";
 import { ensureTeamsSeeded } from "./services/team.service";
 import { initializeSocketServer, stopSocketBackgroundTasks } from "./sockets";
@@ -49,6 +49,14 @@ async function attachNextFrontend(): Promise<void> {
 
 async function bootstrap(): Promise<void> {
   await attachNextFrontend();
+
+  try {
+    await ensureRedisConnected();
+  } catch (error) {
+    logger.warn(
+      `Redis not ready at startup (will retry automatically): ${error instanceof Error ? error.message : "unknown error"}`,
+    );
+  }
 
   try {
     await ensureTeamsSeeded();
