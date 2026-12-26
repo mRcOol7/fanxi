@@ -30,7 +30,7 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
   const currentStreakDisplay = stats ? String(stats.currentStreak) : "0";
   const bestStreakDisplay = stats ? String(stats.bestStreak) : "0";
   const recentOutcomes = stats?.recentOutcomes ?? [];
-  const qualificationMin = stats?.qualificationMinMatches ?? 10;
+  const qualificationMin = stats?.qualificationMinMatches ?? 5;
   const fanLabel = stats?.fanLabel ?? "Anonymous Fan";
   const teamRank = stats?.teamRank ?? null;
 

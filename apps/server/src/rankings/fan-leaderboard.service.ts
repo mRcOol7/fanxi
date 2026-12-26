@@ -9,7 +9,7 @@ import { prisma } from "../config/database";
 import { AppError } from "../middleware/error.middleware";
 import { DEFAULT_CATEGORY_RATING } from "./elo";
 
-export const FAN_QUALIFICATION_MIN_MATCHES = 10;
+export const FAN_QUALIFICATION_MIN_MATCHES = 5;
 export const FAN_LEADERBOARD_TOP_LIMIT = 100;
 
 export function formatFanLabel(

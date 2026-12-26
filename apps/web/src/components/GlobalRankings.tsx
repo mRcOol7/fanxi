@@ -195,7 +195,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
       accuracy: null,
       currentStreak: 0,
       bestStreak: 0,
-      qualificationThreshold: 300,
+      qualificationThreshold: 25,
       qualificationProgress: 0,
       recentOutcomes: [],
     }));
@@ -237,9 +237,9 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
   }, [data, periodParam]);
 
   const thresholds = data?.thresholds ?? {
-    season: 300,
-    week: 100,
-    allTime: 1000,
+    season: 25,
+    week: 10,
+    allTime: 50,
   };
   const dailyLimit = data?.dailyLimit ?? 40;
 
@@ -265,11 +265,6 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
           <p className="mt-0.5 text-xs text-[#65685F] tabular-nums">
             {periodSubtitle}
           </p>
-          {matchesSubtitle && (
-            <p className="mt-0.5 text-[11px] text-[#65685F] tabular-nums">
-              {matchesSubtitle}
-            </p>
-          )}
         </div>
 
         <div
@@ -345,14 +340,13 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
             <div>
               <div className="font-semibold text-[#20251F]">Qualification &amp; resets</div>
               <p className="mt-0.5">
-                Teams qualify for official ranks after{" "}
-                <strong className="text-[#20251F]">{thresholds.season} matches</strong> in Season
-                (resets 1st of every month at 00:00 IST),{" "}
-                <strong className="text-[#20251F]">{thresholds.week} matches</strong> in This Week
-                (resets Monday 00:00 IST), and{" "}
-                <strong className="text-[#20251F]">{thresholds.allTime} matches</strong> in All
-                Time (permanent). Practice, Play a Friend, rematches, same-team matches, and
-                abandoned games never affect ratings.
+                Season resets on the 1st of every month at 00:00 IST, This Week resets Monday 00:00
+                IST, and All Time is permanent. Teams need{" "}
+                <strong className="text-[#20251F]">{thresholds.season}</strong> /{" "}
+                <strong className="text-[#20251F]">{thresholds.week}</strong> /{" "}
+                <strong className="text-[#20251F]">{thresholds.allTime}</strong> eligible matches
+                respectively to move from provisional to qualified. Practice, Play a Friend,
+                rematches, same-team matches, and abandoned games never affect ratings.
               </p>
             </div>
           </div>
@@ -511,8 +505,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                   ) : row.status === "provisional" ? (
                     <>
                       <div className="mt-0.5 text-[11px] text-[#65685F] tabular-nums">
-                        {row.matchesPlayed}/{row.qualificationThreshold} qualifying
-                        matches
+                        Provisional
                         {row.accuracy !== null ? ` · ${row.accuracy}% accuracy` : ""}
                       </div>
                       <div className="mt-1.5 h-1 w-full bg-[#D6D2C5]/60">
@@ -525,7 +518,7 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                   ) : (
                     <>
                       <div className="mt-0.5 text-[11px] text-[#65685F] tabular-nums">
-                        {row.matchesPlayed} matches
+                        Qualified
                         {row.accuracy !== null ? ` · ${row.accuracy}% accuracy` : ""}
                       </div>
                       <div className="mt-1.5 h-1 w-full bg-[#D6D2C5]/60">
@@ -620,10 +613,10 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
                       </div>
                       <div className="mt-0.5 font-semibold text-[#20251F]">
                         {row.status === "qualified"
-                          ? `Qualified (${row.matchesPlayed}/${row.qualificationThreshold})`
+                          ? "Qualified"
                           : row.status === "provisional"
-                            ? `Provisional (${row.matchesPlayed}/${row.qualificationThreshold} matches)`
-                            : `Unranked (0/${row.qualificationThreshold} matches)`}
+                            ? "Provisional"
+                            : "Unranked"}
                       </div>
                     </div>
                   </div>

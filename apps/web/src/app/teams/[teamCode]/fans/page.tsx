@@ -167,7 +167,7 @@ function TeamFansLeaderboardContent() {
               {data?.team.fullName ?? teamMeta?.fullName ?? teamCode.toUpperCase()} — Top Fans
             </h1>
             <p className="mt-1 text-xs text-[#65685F]">
-              Minimum {data?.minMatchesRequired ?? 10} completed ranked matches in{" "}
+              Minimum {data?.minMatchesRequired ?? 5} completed ranked matches in{" "}
               <strong className="text-[#20251F]">{category}</strong> to qualify. Standard and
               Advanced share the same category rating.
             </p>
@@ -240,7 +240,7 @@ function TeamFansLeaderboardContent() {
                   {viewer.matchesRemaining === 1 ? "match" : "matches"}
                 </strong>{" "}
                 in {category} to qualify ({viewer.matchesPlayed}/
-                {data?.minMatchesRequired ?? 10} completed).
+                {data?.minMatchesRequired ?? 5} completed).
               </p>
             ) : !viewer.inTop100 && viewer.rank !== null ? (
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#D6D2C5]/70 pt-2 tabular-nums">

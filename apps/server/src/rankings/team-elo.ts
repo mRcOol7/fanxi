@@ -1,6 +1,6 @@
 export const TEAM_DEFAULT_RATING = 1500;
 export const TEAM_K_FACTOR = 16;
-export const TEAM_PROVISIONAL_DAMPING = 100;
+export const TEAM_PROVISIONAL_DAMPING = 25;
 export const TEAM_DAILY_CONTRIBUTION_LIMIT = 40;
 
 export type TeamRankingPeriodType = "SEASON" | "WEEK" | "ALL_TIME";
@@ -9,9 +9,9 @@ export const TEAM_QUALIFICATION_THRESHOLDS: Record<
   TeamRankingPeriodType,
   number
 > = {
-  SEASON: 300,
-  WEEK: 100,
-  ALL_TIME: 1000,
+  SEASON: 25,
+  WEEK: 10,
+  ALL_TIME: 50,
 };
 
 export type TeamMatchOutcome = "win" | "loss" | "draw";
