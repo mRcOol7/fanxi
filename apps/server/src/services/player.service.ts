@@ -10,25 +10,26 @@ export async function selectPlayerTeam(
   teamCode: string,
 ): Promise<PublicPlayerStats> {
   const normalizedCode = teamCode.trim().toLowerCase();
-  const team = await prisma.team.findUnique({
-    where: { code: normalizedCode },
-  });
+  const seasonId = getCurrentSeasonId();
+  const now = new Date();
+
+  const [team, existingMembership] = await Promise.all([
+    prisma.team.findUnique({
+      where: { code: normalizedCode },
+    }),
+    prisma.teamMembership.findUnique({
+      where: {
+        playerId_seasonId: {
+          playerId,
+          seasonId,
+        },
+      },
+    }),
+  ]);
 
   if (!team || !team.isActive) {
     throw new AppError("Invalid or inactive team code", 400);
   }
-
-  const seasonId = getCurrentSeasonId();
-  const now = new Date();
-
-  const existingMembership = await prisma.teamMembership.findUnique({
-    where: {
-      playerId_seasonId: {
-        playerId,
-        seasonId,
-      },
-    },
-  });
 
   if (existingMembership?.rankedLockedAt) {
     throw new AppError(
@@ -37,8 +38,8 @@ export async function selectPlayerTeam(
     );
   }
 
-  const updatedPlayer = await prisma.$transaction(async (tx) => {
-    await tx.teamMembership.upsert({
+  const [, updatedPlayer] = await Promise.all([
+    prisma.teamMembership.upsert({
       where: {
         playerId_seasonId: {
           playerId,
@@ -56,9 +57,8 @@ export async function selectPlayerTeam(
         selectedAt: now,
         rankedLockedAt: null,
       },
-    });
-
-    return tx.anonymousPlayer.update({
+    }),
+    prisma.anonymousPlayer.update({
       where: { id: playerId },
       data: {
         selectedTeamId: team.id,
@@ -72,8 +72,8 @@ export async function selectPlayerTeam(
           select: { category: true },
         },
       },
-    });
-  });
+    }),
+  ]);
 
   const stats = await buildCategoryPlayerStats({
     playerId,

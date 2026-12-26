@@ -36,7 +36,7 @@ export function TeamSelector({
       <div className="grid grid-cols-5 gap-1 sm:gap-2">
         {IPL_TEAMS.map((team) => {
           const isSelected = team.id === selectedTeamId;
-          const isDisabled = isSaving || (isLocked && !isSelected);
+          const isDisabled = isLocked && !isSelected;
 
           return (
             <button

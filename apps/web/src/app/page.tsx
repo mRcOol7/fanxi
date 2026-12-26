@@ -68,6 +68,9 @@ export default function HomePage() {
 
   const router = useRouter();
   const channelRef = useRef<BroadcastChannel | null>(null);
+  const csrfTokenRef = useRef<string | null>(null);
+  const sessionPromiseRef = useRef<Promise<string | null> | null>(null);
+  const teamSaveSeqRef = useRef(0);
   const { status: socketStatus, onlinePlayers } = useSocketStatus(sessionReady);
 
   const applyServerState = (
@@ -106,20 +109,23 @@ export default function HomePage() {
       channelRef.current = channel;
     }
 
-    async function bootstrapSession() {
+    async function bootstrapSession(): Promise<string | null> {
       try {
         const data = await initAnonymousSession();
-        if (!active) return;
+        if (!active) return data.csrfToken;
+        csrfTokenRef.current = data.csrfToken;
         setCsrfToken(data.csrfToken);
         applyServerState(data.stats, data.preferences);
+        return data.csrfToken;
       } catch {
         // Keep current UI usable even if backend is temporarily unreachable.
+        return null;
       } finally {
         if (active) setSessionReady(true);
       }
     }
 
-    void bootstrapSession();
+    sessionPromiseRef.current = bootstrapSession();
     void fetchPracticeAvailability().then((list) => {
       if (active) setAvailability(list);
     }).catch(() => {});
@@ -139,36 +145,80 @@ export default function HomePage() {
     tutorialCompleted,
   });
 
+  const ensureSessionCsrf = async (): Promise<string | null> => {
+    if (csrfTokenRef.current) return csrfTokenRef.current;
+    if (sessionPromiseRef.current) {
+      const token = await sessionPromiseRef.current;
+      if (token) return token;
+    }
+    try {
+      const data = await initAnonymousSession();
+      csrfTokenRef.current = data.csrfToken;
+      setCsrfToken(data.csrfToken);
+      applyServerState(data.stats, data.preferences);
+      setSessionReady(true);
+      return data.csrfToken;
+    } catch {
+      return null;
+    }
+  };
+
   const handleSelectTeam = async (team: IplTeam) => {
-    if (!csrfToken) {
-      setTeamError("Session is not ready yet. Please check your connection.");
+    if (stats?.teamLockedForSeason && selectedTeamId && team.id !== selectedTeamId) {
       return;
     }
 
+    const previousTeamId = selectedTeamId;
+    const seq = ++teamSaveSeqRef.current;
+
     setTeamError(null);
+    setSelectedTeamId(team.id);
     setIsSavingTeam(true);
 
+    const token = await ensureSessionCsrf();
+    if (!token) {
+      if (seq === teamSaveSeqRef.current) {
+        setSelectedTeamId(previousTeamId);
+        setTeamError("Unable to connect. Please check your internet and try again.");
+        setIsSavingTeam(false);
+      }
+      return;
+    }
+
     try {
-      const result = await savePlayerTeam(team.id, csrfToken);
+      const result = await savePlayerTeam(team.id, token);
+      if (seq !== teamSaveSeqRef.current) return;
       setStats(result.stats);
       setSelectedTeamId((result.stats.selectedTeamCode as TeamId | null) ?? null);
       broadcastSync(result.stats, currentPreferencesSnapshot());
     } catch (err) {
+      if (seq !== teamSaveSeqRef.current) return;
+      setSelectedTeamId(previousTeamId);
       setTeamError(err instanceof Error ? err.message : "Could not save team selection.");
     } finally {
-      setIsSavingTeam(false);
+      if (seq === teamSaveSeqRef.current) {
+        setIsSavingTeam(false);
+      }
     }
   };
 
   const handleUpdatePreferences = async (patch: UpdatePreferencesRequest) => {
-    if (!csrfToken) {
+    setPrefError(null);
+    if (patch.category !== undefined) {
+      setSelectedCategory(patch.category as QuizCategory);
+    }
+    if (patch.difficulty !== undefined) {
+      setSelectedDifficulty(patch.difficulty as DifficultyLevel);
+    }
+
+    const token = await ensureSessionCsrf();
+    if (!token) {
       setPrefError("Unable to save preferences while offline.");
       return;
     }
 
-    setPrefError(null);
     try {
-      const result = await savePlayerPreferences(patch, csrfToken);
+      const result = await savePlayerPreferences(patch, token);
       const nextPrefs = result.preferences;
       setSelectedCategory(nextPrefs.category as QuizCategory);
       setSelectedDifficulty(nextPrefs.difficulty as DifficultyLevel);
