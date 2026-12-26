@@ -91,12 +91,16 @@ export default function MultiplayerMatchPage({
 
     async function setup() {
       try {
-        const session = await initAnonymousSession();
-        if (!active) return;
-
-        setSoundEnabled(session.preferences.soundEnabled);
-        setCsrfToken(session.csrfToken);
-        soundManager.setEnabled(session.preferences.soundEnabled);
+        let retriedAuth = false;
+        const sessionPromise = initAnonymousSession()
+          .then((session) => {
+            if (!active) return session;
+            setSoundEnabled(session.preferences.soundEnabled);
+            setCsrfToken(session.csrfToken);
+            soundManager.setEnabled(session.preferences.soundEnabled);
+            return session;
+          })
+          .catch(() => null);
 
         const socket = createSocketClient();
         socketRef.current = socket;
@@ -106,14 +110,22 @@ export default function MultiplayerMatchPage({
           setPresence(snapshot);
         });
 
-        socket.on(SOCKET_EVENTS.CONNECTION_ACK, (ack) => {
+        socket.on(SOCKET_EVENTS.CONNECTION_ACK, async (ack) => {
           if (!active) return;
           if (!ack.authenticated) {
+            if (!retriedAuth) {
+              retriedAuth = true;
+              const session = await sessionPromise;
+              if (!active) return;
+              if (session) {
+                socket.disconnect().connect();
+                return;
+              }
+            }
             setError("Session authentication failed. Please return to the homepage.");
             return;
           }
           setLocalDisconnected(false);
-          socket.emit(SOCKET_EVENTS.JOIN_MATCH_ROOM, { matchId });
           socket.emit(SOCKET_EVENTS.MATCH_READY, { matchId });
         });
 
