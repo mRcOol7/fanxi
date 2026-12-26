@@ -43,5 +43,5 @@ COPY --from=builder /app/apps/web ./apps/web
 
 EXPOSE 10000
 
-# Run migrations (using DIRECT_DATABASE_URL when provided) and start single-port server
-CMD ["sh", "-c", "DATABASE_URL=\"${DIRECT_DATABASE_URL:-$DATABASE_URL}\" npx --prefix apps/server prisma migrate deploy && node apps/server/dist/index.js"]
+# Run migrations (Prisma uses DATABASE_URL_UNPOOLED via directUrl) and start single-port server
+CMD ["sh", "-c", "pnpm --filter @fanxi/server exec prisma migrate deploy && node apps/server/dist/index.js"]
