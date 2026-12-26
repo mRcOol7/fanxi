@@ -16,7 +16,6 @@ import { InfoModal } from "@/components/InfoModal";
 import { MatchControls } from "@/components/MatchControls";
 import { PracticeSetupModal } from "@/components/PracticeSetupModal";
 import { TeamSelector } from "@/components/TeamSelector";
-import { TurnstileGate } from "@/components/TurnstileGate";
 import { YourStatsSection } from "@/components/YourStatsSection";
 import type {
   DifficultyLevel,
@@ -36,10 +35,6 @@ import {
   fetchPracticeAvailability,
   startPracticeMatch,
 } from "@/services/practice.service";
-import {
-  fetchTurnstileStatus,
-  type TurnstileStatusResponse,
-} from "@/services/security.service";
 
 type SyncMessage = {
   type: "SESSION_SYNC";
@@ -63,9 +58,6 @@ export default function HomePage() {
   const [teamError, setTeamError] = useState<string | null>(null);
   const [prefError, setPrefError] = useState<string | null>(null);
   const [modalTopic, setModalTopic] = useState<InfoModalTopic | null>(null);
-  const [turnstileStatus, setTurnstileStatus] =
-    useState<TurnstileStatusResponse | null>(null);
-  const [showTurnstile, setShowTurnstile] = useState(false);
   const [availability, setAvailability] = useState<PracticeCategoryAvailability[]>([]);
   const [practiceSetupOpen, setPracticeSetupOpen] = useState(false);
   const [startingPractice, setStartingPractice] = useState(false);
@@ -120,11 +112,6 @@ export default function HomePage() {
         if (!active) return;
         setCsrfToken(data.csrfToken);
         applyServerState(data.stats, data.preferences);
-        void fetchTurnstileStatus()
-          .then((ts) => {
-            if (active) setTurnstileStatus(ts);
-          })
-          .catch(() => {});
       } catch {
         // Keep current UI usable even if backend is temporarily unreachable.
       } finally {
@@ -252,52 +239,12 @@ export default function HomePage() {
                   setTeamError("Please select your IPL team before searching.");
                   return;
                 }
-                if (turnstileStatus && !turnstileStatus.available) {
-                  setTeamError(
-                    "Human verification is temporarily unavailable. Practice and Play a Friend remain open.",
-                  );
-                  return;
-                }
-                const isVerified =
-                  turnstileStatus &&
-                  (!turnstileStatus.enabled ||
-                    (turnstileStatus.verified &&
-                      (!turnstileStatus.expiresAtMs ||
-                        Date.now() < turnstileStatus.expiresAtMs)));
-
-                if (!isVerified && csrfToken) {
-                  setShowTurnstile(true);
-                  return;
-                }
-
                 const params = new URLSearchParams({
                   category: selectedCategory,
                   difficulty: selectedDifficulty,
                 });
                 router.push(`/play?${params.toString()}`);
               }}
-              turnstileSlot={
-                showTurnstile && csrfToken ? (
-                  <TurnstileGate
-                    csrfToken={csrfToken}
-                    onCancel={() => setShowTurnstile(false)}
-                    onVerified={(expiresAtMs) => {
-                      setTurnstileStatus({
-                        enabled: true,
-                        verified: true,
-                        expiresAtMs,
-                        available: true,
-                      });
-                      setShowTurnstile(false);
-                      const params = new URLSearchParams({
-                        category: selectedCategory,
-                        difficulty: selectedDifficulty,
-                      });
-                      router.push(`/play?${params.toString()}`);
-                    }}
-                  />
-                ) : undefined
-              }
               onOpenFriendModal={() => {
                 setFriendError(null);
                 setFriendModalOpen(true);

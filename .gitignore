@@ -12,7 +12,9 @@ out/
 # Environment files & credentials
 .env
 .env.local
+.env.production
 .env.*.local
+render-env.txt
 *.pem
 *.key
 

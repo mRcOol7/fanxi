@@ -31,14 +31,6 @@ services:
         sync: false
       - key: CORS_ORIGIN
         sync: false
-      - key: TURNSTILE_ENABLED
-        value: "true"
-      - key: NEXT_PUBLIC_TURNSTILE_SITE_KEY
-        sync: false
-      - key: TURNSTILE_SECRET_KEY
-        sync: false
-      - key: TURNSTILE_EXPECTED_HOSTNAMES
-        sync: false
 
   - type: keyvalue
     name: fanxi-redis

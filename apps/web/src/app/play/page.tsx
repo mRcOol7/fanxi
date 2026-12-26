@@ -13,7 +13,6 @@ import {
   type QueueStatusPayload,
 } from "@fanxi/shared";
 import { TeamLogo } from "@/components/TeamLogo";
-import { TurnstileGate } from "@/components/TurnstileGate";
 import {
   DIFFICULTY_LEVELS,
   QUIZ_CATEGORIES,
@@ -323,17 +322,6 @@ function PlayMatchmakingContent() {
         {error && (
           <div className="border border-[#AB422B]/50 bg-[#FCFAF4] p-5 text-center space-y-3">
             <p className="text-sm font-medium text-[#AB422B]">{error}</p>
-            {error.toLowerCase().includes("human verification") && csrfToken && (
-              <div className="text-left">
-                <TurnstileGate
-                  csrfToken={csrfToken}
-                  onVerified={() => {
-                    setError(null);
-                    handleRetry();
-                  }}
-                />
-              </div>
-            )}
             <div className="flex items-center justify-center gap-2">
               <button
                 type="button"

@@ -19,9 +19,7 @@ COPY apps/server apps/server
 COPY apps/web apps/web
 
 ARG NEXT_PUBLIC_SITE_URL=https://fanxi.onrender.com
-ARG NEXT_PUBLIC_TURNSTILE_SITE_KEY=1x00000000000000000000AA
 ENV NEXT_PUBLIC_SITE_URL=$NEXT_PUBLIC_SITE_URL
-ENV NEXT_PUBLIC_TURNSTILE_SITE_KEY=$NEXT_PUBLIC_TURNSTILE_SITE_KEY
 ENV NODE_ENV=production
 
 RUN pnpm --filter @fanxi/server exec prisma generate

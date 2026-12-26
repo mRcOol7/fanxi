@@ -70,10 +70,6 @@ export const INFO_MODAL_CONTENT: Record<
     title: "Fair Play",
     sections: [
       {
-        heading: "Human Verification",
-        body: "Ranked matchmaking uses Cloudflare Turnstile human verification before entering the queue. Practice and Play a Friend remain accessible without verification.",
-      },
-      {
         heading: "No Automated Assistance",
         body: "Automated scripts, bots, browser extensions, and external answer-lookup tools are prohibited in ranked matches.",
       },

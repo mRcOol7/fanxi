@@ -12,7 +12,6 @@ import { isPlayerOnline } from "../services/presence.service";
 import { hasActiveFriendRoom } from "./friend-room.service";
 import { createRoomForMatchedPair } from "./room.service";
 import { getPlayerCategoryRatingValue } from "../rankings/rating.service";
-import { assertTurnstileVerifiedForRanked } from "../services/turnstile.service";
 
 const ENTRY_TTL_SECONDS = 180;
 const MATCH_TTL_SECONDS = 300;
@@ -142,9 +141,6 @@ export async function joinMatchmakingQueue(
   if (!player?.selectedTeam) {
     throw new Error("Please select an IPL team before joining matchmaking.");
   }
-
-  // Server-side Turnstile verification check for ranked matchmaking
-  await assertTurnstileVerifiedForRanked(playerId);
 
   // Verify sufficient approved questions exist for this category & difficulty
   await loadMatchQuestionSet({

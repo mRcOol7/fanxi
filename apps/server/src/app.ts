@@ -8,7 +8,6 @@ import { playerRouter } from "./routes/player.routes";
 import { practiceRouter } from "./routes/practice.routes";
 import { questionsRouter } from "./routes/questions.routes";
 import { rankingsRouter } from "./routes/rankings.routes";
-import { securityRouter } from "./routes/security.routes";
 import { sessionRouter } from "./routes/session.routes";
 import { teamRouter } from "./routes/team.routes";
 
@@ -42,7 +41,6 @@ export function createApp(options?: { enableFrontendFallback?: boolean }) {
   app.use("/api/questions", questionsRouter);
   app.use("/api/friend", friendRouter);
   app.use("/api/rankings", rankingsRouter);
-  app.use("/api/security", securityRouter);
 
   if (options?.enableFrontendFallback) {
     app.use("/api", notFoundHandler);
