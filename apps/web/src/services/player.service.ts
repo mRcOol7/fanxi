@@ -1,7 +1,13 @@
 import type {
   AnonymousSessionResponse,
+  HistoryMatchTypeFilter,
+  HistoryOutcomeFilter,
+  MultiplayerMatchStatePayload,
+  PlayerAnalyticsResponse,
+  PlayerMatchHistoryResponse,
   PublicPlayerPreferences,
   PublicPlayerStats,
+  RatingChartRange,
   UpdatePreferencesRequest,
 } from "@fanxi/shared";
 import { ENV } from "@/config/env";
@@ -87,4 +93,70 @@ export async function fetchPlayerStats(
   }
 
   return response.json() as Promise<{ stats: PublicPlayerStats }>;
+}
+
+export async function fetchPlayerHistory(params: {
+  page: number;
+  limit?: number;
+  matchType: HistoryMatchTypeFilter;
+  outcome: HistoryOutcomeFilter;
+  category: string;
+}): Promise<PlayerMatchHistoryResponse> {
+  const qs = new URLSearchParams({
+    page: String(params.page),
+    limit: String(params.limit ?? 20),
+    matchType: params.matchType,
+    outcome: params.outcome,
+    category: params.category,
+  });
+
+  const response = await fetch(`${ENV.API_URL}/api/player/history?${qs.toString()}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, "Unable to load match history"));
+  }
+
+  return response.json() as Promise<PlayerMatchHistoryResponse>;
+}
+
+export async function fetchPlayerAnalytics(params: {
+  category: string;
+  range: RatingChartRange;
+}): Promise<PlayerAnalyticsResponse> {
+  const qs = new URLSearchParams({
+    category: params.category,
+    range: params.range,
+  });
+
+  const response = await fetch(`${ENV.API_URL}/api/player/analytics?${qs.toString()}`, {
+    method: "GET",
+    credentials: "include",
+  });
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, "Unable to load analytics"));
+  }
+
+  return response.json() as Promise<PlayerAnalyticsResponse>;
+}
+
+export async function fetchHistoricalMatch(
+  matchId: string,
+): Promise<{ match: MultiplayerMatchStatePayload }> {
+  const response = await fetch(
+    `${ENV.API_URL}/api/player/history/${encodeURIComponent(matchId)}`,
+    {
+      method: "GET",
+      credentials: "include",
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error(await parseErrorMessage(response, "Unable to load match scorecard"));
+  }
+
+  return response.json() as Promise<{ match: MultiplayerMatchStatePayload }>;
 }

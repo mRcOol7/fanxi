@@ -162,14 +162,22 @@ export function YourStatsSection({ stats }: YourStatsSectionProps) {
             <p className="text-[#65685F]">
               Individual category ratings never reset monthly and stay with your browser even if you switch teams.
             </p>
-            {stats?.selectedTeamCode && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
               <Link
-                href={`/teams/${stats.selectedTeamCode}/fans?category=${encodeURIComponent(category)}`}
-                className="shrink-0 border border-[#185440] bg-[#F5F2E9] px-3 py-1 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+                href="/history"
+                className="border border-[#D6D2C5] bg-[#F5F2E9] px-3 py-1 font-medium text-[#20251F] hover:border-[#185440]"
               >
-                View Team Leaderboard
+                View Match History
               </Link>
-            )}
+              {stats?.selectedTeamCode && (
+                <Link
+                  href={`/teams/${stats.selectedTeamCode}/fans?category=${encodeURIComponent(category)}`}
+                  className="border border-[#185440] bg-[#F5F2E9] px-3 py-1 font-medium text-[#185440] hover:bg-[#185440] hover:text-[#FCFAF4]"
+                >
+                  View Team Leaderboard
+                </Link>
+              )}
+            </div>
           </div>
         </div>
       )}

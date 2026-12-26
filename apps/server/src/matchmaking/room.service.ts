@@ -1175,6 +1175,15 @@ async function loadCompletedMatchFromDb(
   return reconstructed;
 }
 
+export async function getHistoricalMatchSnapshot(
+  matchId: string,
+  playerId: string,
+): Promise<MultiplayerMatchStatePayload | null> {
+  const room = await loadCompletedMatchFromDb(matchId, playerId);
+  if (!room) return null;
+  return toPublicMatchState(room, playerId);
+}
+
 export async function createRoomForMatchedPair(params: {
   matchId: string;
   matchType?: "random" | "rematch" | "friend";

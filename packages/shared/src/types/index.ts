@@ -358,6 +358,107 @@ export interface ChampionshipRecordsResponse {
   records: ChampionshipRecordRow[];
 }
 
+export type HistoryMatchTypeFilter = "all" | "ranked" | "friendly" | "rematch";
+export type HistoryOutcomeFilter = "all" | "win" | "loss" | "draw";
+export type RatingChartRange = "10" | "25" | "50" | "all";
+
+export interface PlayerMatchHistoryItem {
+  matchId: string;
+  completedAt: string;
+  matchType: "ranked" | "friendly" | "rematch";
+  rankedEligible: boolean;
+  category: string;
+  difficultyMode: string;
+  yourTeamCode: string;
+  opponentTeamCode: string;
+  outcome: "victory" | "defeat" | "draw";
+  yourScore: string | null;
+  opponentScore: string | null;
+  headline: string;
+  ratingChange: {
+    oldRating: number;
+    newRating: number;
+    delta: number;
+  } | null;
+}
+
+export interface PlayerMatchHistoryResponse {
+  page: number;
+  limit: number;
+  totalMatches: number;
+  totalPages: number;
+  items: PlayerMatchHistoryItem[];
+}
+
+export interface RatingProgressionPoint {
+  matchId: string;
+  index: number;
+  oldRating: number;
+  newRating: number;
+  delta: number;
+  matchResult: "win" | "loss" | "draw";
+  opponentTeamCode: string;
+  completedAt: string;
+}
+
+export interface PlayerCategoryPerformanceRow {
+  category: string;
+  matches: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  accuracy: number | null;
+}
+
+export interface PlayerOpponentPerformanceRow {
+  opponentTeamCode: string;
+  matches: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+}
+
+export interface PlayerAnalyticsResponse {
+  category: string;
+  range: RatingChartRange;
+  rankedSummary: {
+    rating: number;
+    level: string;
+    highestRating: number;
+    matchesPlayed: number;
+    wins: number;
+    losses: number;
+    draws: number;
+    winPercentage: number | null;
+    accuracy: number | null;
+    currentStreak: number;
+    bestStreak: number;
+  };
+  cricketSummary: {
+    totalMatches: number;
+    highestInningsScore: number | null;
+    averageRunsScored: number | null;
+    totalFours: number;
+    totalSixes: number;
+    totalWicketsTaken: number;
+    batting: {
+      runs: number;
+      ballsFaced: number;
+      strikeRate: number | null;
+    };
+    bowling: {
+      ballsBowled: number;
+      runsConceded: number;
+      wicketsTaken: number;
+      economy: number | null;
+    };
+  };
+  ratingProgression: RatingProgressionPoint[];
+  byCategory: PlayerCategoryPerformanceRow[];
+  byOpponentTeam: PlayerOpponentPerformanceRow[];
+}
+
 export interface PublicPlayerStats {
   fanNumber: number;
   fanLabel: string;
