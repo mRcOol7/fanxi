@@ -48,11 +48,12 @@ function PlayMatchmakingContent() {
 
   const initialCategory = normalizeCategoryParam(searchParams.get("category"));
   const initialDifficulty = normalizeDifficultyParam(searchParams.get("difficulty"));
+  const initialTeam = searchParams.get("team")?.trim().toLowerCase() || null;
 
   const [category, setCategory] = useState<QuizCategory>(initialCategory);
   const [difficultyMode] = useState<DifficultyLevel>(initialDifficulty);
   const [attemptNonce, setAttemptNonce] = useState(0);
-  const [userTeamCode, setUserTeamCode] = useState<string | null>(null);
+  const [userTeamCode, setUserTeamCode] = useState<string | null>(initialTeam);
   const [presence, setPresence] = useState<PresenceSnapshot | null>(null);
   const [queueInfo, setQueueInfo] = useState<QueueJoinedPayload | null>(null);
   const [queueStatus, setQueueStatus] = useState<QueueStatusPayload>({
@@ -124,16 +125,17 @@ function PlayMatchmakingContent() {
 
     async function setup() {
       try {
-        const session = await initAnonymousSession();
-        if (!active) return;
-
-        if (!session.stats.selectedTeamCode) {
-          setError("Please select your IPL team on the homepage before matchmaking.");
-          setLoading(false);
-          return;
-        }
-        setCsrfToken(session.csrfToken);
-        setUserTeamCode(session.stats.selectedTeamCode);
+        let retriedAuth = false;
+        const sessionPromise = initAnonymousSession()
+          .then((session) => {
+            if (!active) return session;
+            setCsrfToken(session.csrfToken);
+            if (session.stats.selectedTeamCode) {
+              setUserTeamCode(session.stats.selectedTeamCode);
+            }
+            return session;
+          })
+          .catch(() => null);
 
         const socket = createSocketClient();
         socketRef.current = socket;
@@ -144,9 +146,18 @@ function PlayMatchmakingContent() {
           setPresence(snapshot);
         });
 
-        socket.on(SOCKET_EVENTS.CONNECTION_ACK, (ack) => {
+        socket.on(SOCKET_EVENTS.CONNECTION_ACK, async (ack) => {
           if (!active) return;
           if (!ack.authenticated) {
+            if (!retriedAuth) {
+              retriedAuth = true;
+              const session = await sessionPromise;
+              if (!active) return;
+              if (session?.stats.selectedTeamCode) {
+                socket.disconnect().connect();
+                return;
+              }
+            }
             clearAckTimer();
             setError("Session could not be authenticated for matchmaking. Please retry.");
             setLoading(false);

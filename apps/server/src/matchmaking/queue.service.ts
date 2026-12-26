@@ -7,7 +7,7 @@ import type {
 } from "@fanxi/shared";
 import { prisma } from "../config/database";
 import { ensureRedisConnected, redis } from "../config/redis";
-import { loadMatchQuestionSet } from "../game-engine";
+import { getPracticeCategoryAvailability } from "../services/practice.service";
 import { isPlayerOnline } from "../services/presence.service";
 import { hasActiveFriendRoom } from "./friend-room.service";
 import { createRoomForMatchedPair } from "./room.service";
@@ -132,24 +132,43 @@ export async function joinMatchmakingQueue(
     throw new Error(`Unsupported matchmaking category: ${payload.category}`);
   }
 
-  // Read trusted player identity, team, and rating from PostgreSQL
-  const player = await prisma.anonymousPlayer.findUnique({
-    where: { id: playerId },
-    include: { selectedTeam: true },
-  });
+  const [
+    player,
+    availabilityList,
+    existingMatch,
+    existingEntry,
+    inFriendRoom,
+    categoryRating,
+  ] = await Promise.all([
+    prisma.anonymousPlayer.findUnique({
+      where: { id: playerId },
+      include: { selectedTeam: true },
+    }),
+    getPracticeCategoryAvailability(),
+    redis.get(activeMatchPlayerKey(playerId)),
+    redis.get(entryKey(playerId)),
+    hasActiveFriendRoom(playerId),
+    getPlayerCategoryRatingValue(playerId, normalizedCategory),
+  ]);
 
   if (!player?.selectedTeam) {
     throw new Error("Please select an IPL team before joining matchmaking.");
   }
 
-  // Verify sufficient approved questions exist for this category & difficulty
-  await loadMatchQuestionSet({
-    category: normalizedCategory,
-    difficultyMode: payload.difficultyMode,
-    includeSuperOverReserve: false,
-  });
+  const catAvail = availabilityList.find(
+    (a) => a.category.toLowerCase() === normalizedCategory.toLowerCase(),
+  );
+  const isReady = catAvail
+    ? payload.difficultyMode === "Advanced"
+      ? catAvail.advancedReady
+      : catAvail.standardReady
+    : false;
+  if (!isReady) {
+    throw new Error(
+      `Insufficient approved ${payload.difficultyMode} questions for ${normalizedCategory}.`,
+    );
+  }
 
-  const existingMatch = await redis.get(activeMatchPlayerKey(playerId));
   if (existingMatch) {
     const matchExists = await redis.exists(matchRecordKey(existingMatch));
     if (matchExists) {
@@ -158,20 +177,15 @@ export async function joinMatchmakingQueue(
     await redis.del(activeMatchPlayerKey(playerId));
   }
 
-  const existingEntry = await redis.get(entryKey(playerId));
   if (existingEntry) {
     throw new Error("You are already searching in matchmaking.");
   }
 
-  if (await hasActiveFriendRoom(playerId)) {
+  if (inFriendRoom) {
     throw new Error("Leave your private friend room before joining public matchmaking.");
   }
 
   const joinedAtMs = Date.now();
-  const categoryRating = await getPlayerCategoryRatingValue(
-    playerId,
-    normalizedCategory,
-  );
   const entry: QueueEntry = {
     playerId,
     teamCode: player.selectedTeam.code,

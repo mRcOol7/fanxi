@@ -292,6 +292,7 @@ export default function HomePage() {
                 const params = new URLSearchParams({
                   category: selectedCategory,
                   difficulty: selectedDifficulty,
+                  team: selectedTeamId,
                 });
                 router.push(`/play?${params.toString()}`);
               }}

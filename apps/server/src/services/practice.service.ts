@@ -83,9 +83,17 @@ interface PracticeSession {
 const activeMatchesById = new Map<string, PracticeSession>();
 const activeMatchIdByPlayer = new Map<string, string>();
 
+let availabilityCache: {
+  data: PracticeCategoryAvailability[];
+  expiresAtMs: number;
+} | null = null;
+
 export async function getPracticeCategoryAvailability(): Promise<
   PracticeCategoryAvailability[]
 > {
+  if (availabilityCache && Date.now() < availabilityCache.expiresAtMs) {
+    return availabilityCache.data;
+  }
   const stats = await getQuestionBankStats();
 
   const cricketHard =
@@ -130,6 +138,10 @@ export async function getPracticeCategoryAvailability(): Promise<
     });
   }
 
+  availabilityCache = {
+    data: list,
+    expiresAtMs: Date.now() + 60_000,
+  };
   return list;
 }
 
