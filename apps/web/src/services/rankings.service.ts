@@ -1,4 +1,6 @@
 import type {
+  HallOfFameResponse,
+  SeasonArchiveDetailResponse,
   TeamFanLeaderboardResponse,
   TeamHeadToHeadResponse,
   TeamLeaderboardPeriodParam,
@@ -86,4 +88,38 @@ export async function fetchTeamHeadToHead(
   }
 
   return response.json() as Promise<TeamHeadToHeadResponse>;
+}
+
+export async function fetchHallOfFame(
+  signal?: AbortSignal,
+): Promise<HallOfFameResponse> {
+  const response = await fetch(`${ENV.API_URL}/api/rankings/hall-of-fame`, {
+    method: "GET",
+    signal,
+  });
+
+  if (!response.ok) {
+    throw new Error("Unable to load Hall of Fame");
+  }
+
+  return response.json() as Promise<HallOfFameResponse>;
+}
+
+export async function fetchSeasonArchiveDetail(
+  seasonId: string,
+  signal?: AbortSignal,
+): Promise<SeasonArchiveDetailResponse> {
+  const response = await fetch(
+    `${ENV.API_URL}/api/rankings/seasons/${encodeURIComponent(seasonId)}`,
+    {
+      method: "GET",
+      signal,
+    },
+  );
+
+  if (!response.ok) {
+    throw new Error("Unable to load archived season");
+  }
+
+  return response.json() as Promise<SeasonArchiveDetailResponse>;
 }

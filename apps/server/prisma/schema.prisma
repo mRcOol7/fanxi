@@ -39,8 +39,9 @@ model Team {
 
   players           AnonymousPlayer[]
   memberships       TeamMembership[]
-  teamRatingPeriods TeamRatingPeriod[]
-  teamRatingHistory TeamRatingHistory[]
+  teamRatingPeriods   TeamRatingPeriod[]
+  teamRatingHistory   TeamRatingHistory[]
+  seasonStandings     SeasonTeamStanding[]
 }
 
 model AnonymousPlayer {
@@ -404,6 +405,49 @@ model TeamDailyContribution {
 
   @@unique([playerId, dayKey])
   @@index([dayKey])
+}
+
+model SeasonArchive {
+  id                     String   @id @default(uuid())
+  seasonId               String   @unique
+  displayName            String
+  startsAt               DateTime
+  endsAt                 DateTime
+  qualificationThreshold Int
+  totalMatches           Int
+  hasChampion            Boolean  @default(false)
+  finalizedAt            DateTime @default(now())
+
+  standings SeasonTeamStanding[]
+
+  @@index([endsAt])
+}
+
+model SeasonTeamStanding {
+  id                  String  @id @default(uuid())
+  seasonId            String
+  teamCode            String
+  finalRank           Int?
+  award               String?
+  qualificationStatus String
+  rawRating           Float
+  adjustedRating      Float
+  roundedRating       Int
+  matchesPlayed       Int
+  wins                Int
+  losses              Int
+  draws               Int
+  winPercentage       Float?
+  accuracy            Float?
+  currentStreak       Int
+  bestStreak          Int
+
+  season SeasonArchive @relation(fields: [seasonId], references: [seasonId], onDelete: Cascade)
+  team   Team          @relation(fields: [teamCode], references: [code])
+
+  @@unique([seasonId, teamCode])
+  @@index([seasonId, finalRank])
+  @@index([teamCode, award])
 }
 
 model MultiplayerDelivery {

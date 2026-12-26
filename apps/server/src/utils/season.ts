@@ -110,6 +110,27 @@ export function getSeasonBounds(date: Date = new Date()): {
   };
 }
 
+export function getSeasonBoundsForId(seasonId: string): {
+  periodKey: string;
+  displayName: string;
+  startsAtMs: number;
+  endsAtMs: number;
+} | null {
+  const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(seasonId.trim());
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const startsAtMs = Date.UTC(year, month - 1, 1) - IST_OFFSET_MS;
+  const endsAtMs = Date.UTC(year, month, 1) - IST_OFFSET_MS;
+  const displayName = `${MONTH_NAMES[month - 1] ?? "Season"} ${year}`;
+  return {
+    periodKey: `${match[1]}-${match[2]}`,
+    displayName,
+    startsAtMs,
+    endsAtMs,
+  };
+}
+
 export function getWeekBounds(date: Date = new Date()): {
   periodKey: string;
   displayName: string;

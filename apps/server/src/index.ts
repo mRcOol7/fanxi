@@ -3,6 +3,7 @@ import { createApp } from "./app";
 import { disconnectPostgres } from "./config/database";
 import { env } from "./config/env";
 import { disconnectRedis } from "./config/redis";
+import { finalizeCompletedSeasons } from "./rankings/season-archive.service";
 import { ensureTeamsSeeded } from "./services/team.service";
 import { initializeSocketServer, stopSocketBackgroundTasks } from "./sockets";
 import { logger } from "./utils/logger";
@@ -14,11 +15,24 @@ const io = initializeSocketServer(httpServer);
 async function bootstrap(): Promise<void> {
   try {
     await ensureTeamsSeeded();
+    const finalized = await finalizeCompletedSeasons();
+    if (finalized.length > 0) {
+      logger.info(`Finalized completed seasons: ${finalized.join(", ")}`);
+    }
   } catch (error) {
     logger.warn(
-      `Could not verify team seed on startup: ${error instanceof Error ? error.message : "unknown error"}`,
+      `Could not verify startup tasks: ${error instanceof Error ? error.message : "unknown error"}`,
     );
   }
+
+  const seasonRolloverTimer = setInterval(() => {
+    void finalizeCompletedSeasons().catch((err) => {
+      logger.warn(
+        `Scheduled season finalization check failed: ${err instanceof Error ? err.message : "unknown error"}`,
+      );
+    });
+  }, 60 * 60 * 1000);
+  seasonRolloverTimer.unref();
 
   httpServer.listen(env.PORT, () => {
     logger.info(`Server listening on http://localhost:${env.PORT} (${env.NODE_ENV})`);

@@ -232,12 +232,20 @@ export function GlobalRankings({ selectedTeamId }: GlobalRankingsProps) {
       {/* Header + Period Tabs */}
       <div className="flex flex-wrap items-baseline justify-between gap-3">
         <div>
-          <h2
-            id="global-rankings-heading"
-            className="font-editorial text-xl font-semibold text-[#20251F]"
-          >
-            Global Rankings
-          </h2>
+          <div className="flex items-baseline gap-3">
+            <h2
+              id="global-rankings-heading"
+              className="font-editorial text-xl font-semibold text-[#20251F]"
+            >
+              Global Rankings
+            </h2>
+            <Link
+              href="/hall-of-fame"
+              className="text-xs font-medium text-[#185440] underline underline-offset-2 hover:text-[#20251F]"
+            >
+              Hall of Fame
+            </Link>
+          </div>
           <p className="mt-0.5 text-xs text-[#65685F] tabular-nums">
             {periodSubtitle}
           </p>

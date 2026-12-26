@@ -261,6 +261,103 @@ export interface TeamHeadToHeadResponse {
   recentEncounters: HeadToHeadEncounter[];
 }
 
+export interface SeasonChampionSummary {
+  teamCode: string;
+  shortName: string;
+  fullName: string;
+  logoPath: string;
+  finalRank: number;
+  roundedRating: number;
+  adjustedRating: number;
+  matchesPlayed: number;
+  accuracy: number | null;
+}
+
+export interface SeasonArchiveSummary {
+  seasonId: string;
+  displayName: string;
+  startsAt: string;
+  endsAt: string;
+  qualificationThreshold: number;
+  totalMatches: number;
+  hasChampion: boolean;
+  finalizedAt: string;
+  champions: SeasonChampionSummary[];
+}
+
+export interface ChampionshipRecordRow {
+  teamCode: string;
+  shortName: string;
+  fullName: string;
+  logoPath: string;
+  championships: number;
+  runnerUps: number;
+  thirdPlaceFinishes: number;
+  topThreeFinishes: number;
+  bestFinalRating: number | null;
+}
+
+export interface HallOfFameResponse {
+  currentSeason: {
+    seasonId: string;
+    displayName: string;
+    endsAtMs: number;
+    serverNowMs: number;
+    qualificationThreshold: number;
+  };
+  seasons: SeasonArchiveSummary[];
+  championshipRecords: ChampionshipRecordRow[];
+}
+
+export interface PaginatedSeasonsResponse {
+  page: number;
+  limit: number;
+  totalSeasons: number;
+  totalPages: number;
+  seasons: SeasonArchiveSummary[];
+}
+
+export interface SeasonStandingRow {
+  teamCode: string;
+  shortName: string;
+  fullName: string;
+  logoPath: string;
+  finalRank: number | null;
+  award: "champion" | "runner_up" | "third_place" | null;
+  qualificationStatus: "qualified" | "provisional" | "unranked";
+  rawRating: number;
+  adjustedRating: number;
+  roundedRating: number;
+  matchesPlayed: number;
+  wins: number;
+  losses: number;
+  draws: number;
+  winPercentage: number | null;
+  accuracy: number | null;
+  currentStreak: number;
+  bestStreak: number;
+}
+
+export interface SeasonArchiveDetailResponse {
+  season: {
+    seasonId: string;
+    displayName: string;
+    startsAt: string;
+    endsAt: string;
+    qualificationThreshold: number;
+    totalMatches: number;
+    hasChampion: boolean;
+    finalizedAt: string;
+  };
+  standings: SeasonStandingRow[];
+  previousSeasonId: string | null;
+  nextSeasonId: string | null;
+}
+
+export interface ChampionshipRecordsResponse {
+  records: ChampionshipRecordRow[];
+}
+
 export interface PublicPlayerStats {
   fanNumber: number;
   fanLabel: string;

@@ -343,20 +343,23 @@ export async function getTeamHeadToHead(
     const normalInn2 = { batterId: "", runs: 0, wickets: 0, balls: 0 };
 
     for (const d of matchDeliveries) {
+      const batterCorrect = d.batterOutcome.toLowerCase() === "correct";
+      const bowlerCorrect = d.bowlerOutcome.toLowerCase() === "correct";
+
       if (d.batterPlayerId === teamPlayerId) {
         teamTotalAns += 1;
-        if (d.batterOutcome === "correct") teamCorrect += 1;
+        if (batterCorrect) teamCorrect += 1;
       } else if (d.batterPlayerId === oppPlayerId) {
         oppTotalAns += 1;
-        if (d.batterOutcome === "correct") oppCorrect += 1;
+        if (batterCorrect) oppCorrect += 1;
       }
 
       if (d.bowlerPlayerId === teamPlayerId) {
         teamTotalAns += 1;
-        if (d.bowlerOutcome === "correct") teamCorrect += 1;
+        if (bowlerCorrect) teamCorrect += 1;
       } else if (d.bowlerPlayerId === oppPlayerId) {
         oppTotalAns += 1;
-        if (d.bowlerOutcome === "correct") oppCorrect += 1;
+        if (bowlerCorrect) oppCorrect += 1;
       }
 
       if (d.superOverRound === 0) {
