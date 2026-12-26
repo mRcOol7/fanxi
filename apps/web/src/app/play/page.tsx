@@ -172,7 +172,7 @@ function PlayMatchmakingContent() {
           if (!active) return;
           clearAckTimer();
           joined = true;
-          joinedAtMs = info.joinedAtMs;
+          joinedAtMs = Date.now();
           setQueueInfo(info);
           setError(null);
           setLoading(false);
@@ -194,7 +194,11 @@ function PlayMatchmakingContent() {
 
         socket.on(SOCKET_EVENTS.QUEUE_STATUS, (status) => {
           if (!active || !joined || matched) return;
-          setQueueStatus(status);
+          setQueueStatus((prev) => ({
+            elapsedSeconds: prev.elapsedSeconds,
+            ratingWindowLabel: status.ratingWindowLabel,
+            showFallbackOptions: prev.showFallbackOptions || status.showFallbackOptions,
+          }));
         });
 
         socket.on(SOCKET_EVENTS.MATCH_FOUND, (payload) => {
