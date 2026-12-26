@@ -7,7 +7,18 @@ export interface QuestionBankStats {
   pendingReview: number;
   rejected: number;
   duplicateRejections: number;
-  byCategory: Record<string, { total: number; easy: number; medium: number; hard: number; approved: number }>;
+  byCategory: Record<
+    string,
+    {
+      total: number;
+      easy: number;
+      medium: number;
+      hard: number;
+      approved: number;
+      pending: number;
+      rejected: number;
+    }
+  >;
   byDifficulty: { easy: number; medium: number; hard: number };
   insufficientForStandard: string[];
   insufficientForAdvanced: string[];
@@ -30,7 +41,15 @@ export async function getQuestionBankStats(): Promise<QuestionBankStats> {
 
   const byCategory: QuestionBankStats["byCategory"] = {};
   for (const cat of QUESTION_CATEGORIES) {
-    byCategory[cat.name] = { total: 0, easy: 0, medium: 0, hard: 0, approved: 0 };
+    byCategory[cat.name] = {
+      total: 0,
+      easy: 0,
+      medium: 0,
+      hard: 0,
+      approved: 0,
+      pending: 0,
+      rejected: 0,
+    };
   }
 
   let approved = 0;
@@ -51,11 +70,17 @@ export async function getQuestionBankStats(): Promise<QuestionBankStats> {
       medium: 0,
       hard: 0,
       approved: 0,
+      pending: 0,
+      rejected: 0,
     };
     bucket.total += 1;
     if (q.reviewStatus === "approved") {
       bucket.approved += 1;
       bucket[q.difficulty] += 1;
+    } else if (q.reviewStatus === "pending_review") {
+      bucket.pending += 1;
+    } else {
+      bucket.rejected += 1;
     }
     byCategory[q.category.name] = bucket;
   }

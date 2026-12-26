@@ -9,6 +9,8 @@ import { generateReasoningBatch } from "./reasoning.generator";
 import { getQuestionBankStats } from "./stats";
 import { recordImportBatch, saveQuestionCandidate } from "./store";
 import { runBulkExpansion } from "./expand";
+import { verifyQuestionBank } from "./verifier";
+import { auditQuestionDuplicates } from "./duplicates";
 
 async function runSeed(): Promise<void> {
   const { categoriesByName, sourcesByKey } = await ensureCategoriesAndSources();
@@ -194,9 +196,16 @@ async function main(): Promise<void> {
           )
         : undefined;
       await runBulkExpansion(stages);
+    } else if (command === "verify") {
+      const dryRun = rest.includes("--dry-run");
+      const summary = await verifyQuestionBank({ dryRun });
+      console.log(JSON.stringify(summary, null, 2));
+    } else if (command === "duplicates") {
+      const report = await auditQuestionDuplicates();
+      console.log(JSON.stringify(report, null, 2));
     } else {
       throw new Error(
-        `Unknown command: ${command}. Use seed | import | stats | reports | expand`,
+        `Unknown command: ${command}. Use seed | import | stats | reports | expand | verify | duplicates`,
       );
     }
   } finally {

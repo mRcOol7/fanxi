@@ -69,6 +69,11 @@ export async function loadMatchQuestionSet(
 
   const usedIds = new Set<string>();
   const usedTextHashes = new Set<string>();
+  const usedMixedCategories = new Set<string>();
+  let lastTemplatePrefix = "";
+
+  const getTemplatePrefix = (text: string): string =>
+    text.trim().toLowerCase().split(/\s+/).slice(0, 3).join(" ");
 
   const pick = (
     difficulty: QuestionDifficulty,
@@ -91,10 +96,33 @@ export async function loadMatchQuestionSet(
     }
 
     const fresh = matching.filter((q) => !recentIds.has(q.id));
-    const pool = fresh.length > 0 ? fresh : matching;
+    let pool = fresh.length > 0 ? fresh : matching;
+
+    // In Mixed general mode, prefer categories not yet used in this match
+    if (bucket === "general") {
+      const diverseCat = pool.filter((q) => !usedMixedCategories.has(q.category.name));
+      if (diverseCat.length > 0) {
+        pool = diverseCat;
+      }
+    }
+
+    // Avoid consecutive identical generator templates
+    if (lastTemplatePrefix) {
+      const diffTemplate = pool.filter(
+        (q) => getTemplatePrefix(q.text) !== lastTemplatePrefix,
+      );
+      if (diffTemplate.length > 0) {
+        pool = diffTemplate;
+      }
+    }
+
     const chosen = pool[randomInt(0, pool.length)]!;
     usedIds.add(chosen.id);
     usedTextHashes.add(chosen.textHash);
+    if (bucket === "general") {
+      usedMixedCategories.add(chosen.category.name);
+    }
+    lastTemplatePrefix = getTemplatePrefix(chosen.text);
     return chosen;
   };
 
